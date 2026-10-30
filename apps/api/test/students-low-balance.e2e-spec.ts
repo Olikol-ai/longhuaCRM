@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
 import {
   adminLogin,
   api,
@@ -11,10 +12,12 @@ import {
 describe('Students low-balance list (e2e)', () => {
   let app: INestApplication;
   let adminToken: string;
+  let dataSource: DataSource;
 
   beforeAll(async () => {
     await ensureDatabaseReady();
     app = await createTestApp();
+    dataSource = app.get(DataSource);
     const admin = await adminLogin(app);
     adminToken = admin.token;
   });
@@ -37,12 +40,12 @@ describe('Students low-balance list (e2e)', () => {
       return res.body.id as string;
     };
 
+    // PATCH /students strips lessonBalance; set the column directly on the e2e DB.
     const setBalance = async (id: string, lessonBalance: number) => {
-      const res = await api(app)
-        .patch(`/api/students/${id}`)
-        .set(authHeader(adminToken))
-        .send({ lessonBalance });
-      expect(res.status).toBe(200);
+      await dataSource.query(
+        `UPDATE students SET lesson_balance = $1, updated_at = NOW() WHERE id = $2`,
+        [lessonBalance, id],
+      );
     };
 
     const id0 = await create({
@@ -126,5 +129,81 @@ describe('Students low-balance list (e2e)', () => {
       afterInactive.body.map((row: { id: string }) => row.id as string),
     );
     expect(idsAfter.has(id2)).toBe(false);
+  });
+
+  it('excludes archived no-account students from low-balance list and dashboard count', async () => {
+    const suffix = randomUUID().slice(0, 8);
+
+    const createRes = await api(app)
+      .post('/api/students')
+      .set(authHeader(adminToken))
+      .send({
+        name: `ArchiveLow ${suffix}`,
+        status: 'active',
+      });
+    expect(createRes.status).toBe(201);
+    const studentId = createRes.body.id as string;
+
+    await dataSource.query(
+      `UPDATE students SET lesson_balance = $1, updated_at = NOW() WHERE id = $2`,
+      [1, studentId],
+    );
+
+    const beforeList = await api(app)
+      .get('/api/students/low-balance')
+      .set(authHeader(adminToken));
+    expect(beforeList.status).toBe(200);
+    expect(
+      beforeList.body.some((row: { id: string }) => row.id === studentId),
+    ).toBe(true);
+
+    const beforeDash = await api(app)
+      .get('/api/dashboard/admin')
+      .set(authHeader(adminToken));
+    expect(beforeDash.status).toBe(200);
+    const beforeCount = Number(beforeDash.body?.counts?.low_balance_students ?? 0);
+
+    const archiveRes = await api(app)
+      .patch(`/api/students/${studentId}/archive`)
+      .set(authHeader(adminToken))
+      .send({ archived: true });
+    expect(archiveRes.status).toBe(200);
+    expect(archiveRes.body.is_archived ?? archiveRes.body.isArchived).toBe(true);
+
+    const afterArchiveList = await api(app)
+      .get('/api/students/low-balance')
+      .set(authHeader(adminToken));
+    expect(
+      afterArchiveList.body.some((row: { id: string }) => row.id === studentId),
+    ).toBe(false);
+
+    const afterArchiveDash = await api(app)
+      .get('/api/dashboard/admin')
+      .set(authHeader(adminToken));
+    const afterArchiveCount = Number(
+      afterArchiveDash.body?.counts?.low_balance_students ?? 0,
+    );
+    expect(afterArchiveCount).toBe(beforeCount - 1);
+
+    const restoreRes = await api(app)
+      .patch(`/api/students/${studentId}/archive`)
+      .set(authHeader(adminToken))
+      .send({ archived: false });
+    expect(restoreRes.status).toBe(200);
+    expect(restoreRes.body.is_archived ?? restoreRes.body.isArchived).toBe(false);
+
+    const afterRestoreList = await api(app)
+      .get('/api/students/low-balance')
+      .set(authHeader(adminToken));
+    expect(
+      afterRestoreList.body.some((row: { id: string }) => row.id === studentId),
+    ).toBe(true);
+
+    const afterRestoreDash = await api(app)
+      .get('/api/dashboard/admin')
+      .set(authHeader(adminToken));
+    expect(Number(afterRestoreDash.body?.counts?.low_balance_students ?? 0)).toBe(
+      beforeCount,
+    );
   });
 });

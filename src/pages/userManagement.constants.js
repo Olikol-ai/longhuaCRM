@@ -96,7 +96,16 @@ export const ACCOUNT_STATUS_LABEL = {
   no_account: 'Без аккаунта',
   pending_registration: 'Ожидает регистрации',
   blocked: 'Заблокирован',
+  profile_active: 'Активен',
+  archived: 'В архиве',
 };
+
+/** Soft-archive filter for students without a platform account. */
+export const ARCHIVE_STATUS_OPTIONS = [
+  { value: 'all', label: 'Все' },
+  { value: 'active', label: 'Активные' },
+  { value: 'archived', label: 'В архиве' },
+];
 
 export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 

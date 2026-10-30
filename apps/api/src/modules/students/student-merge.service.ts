@@ -328,6 +328,7 @@ export class StudentMergeService {
       .leftJoin('teachers', 't', 't.id = s.assigned_teacher_id')
       .where('s.id != :primaryId', { primaryId: primary.id })
       .andWhere("s.status != 'inactive'")
+      .andWhere('s.is_archived = false')
       .andWhere('s.merged_into_student_id IS NULL')
       .andWhere('(s.user_id IS NULL OR s.user_id != :primaryUserId)', {
         primaryUserId: primary.userId,

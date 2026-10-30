@@ -685,6 +685,11 @@ export class LessonsService {
         if (!student) {
           throw new NotFoundException('Ученик не найден');
         }
+        if (student.isArchived) {
+          throw new BadRequestException(
+            'Ученик в архиве. Восстановите профиль, чтобы назначить новое занятие.',
+          );
+        }
         if (student.assignedTeacherId !== normalized.teacherId) {
           throw new BadRequestException(
             'Ученик не закреплён за выбранным преподавателем',

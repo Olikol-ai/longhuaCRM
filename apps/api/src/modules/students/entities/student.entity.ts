@@ -79,6 +79,14 @@ export class StudentEntity {
   })
   status: StudentStatus;
 
+  /**
+   * Soft-archive for cards without a user account (admin only).
+   * Registered accounts use users.status = blocked instead — never set this
+   * in place of account deactivation when userId is present.
+   */
+  @Column({ name: 'is_archived', type: 'boolean', default: false })
+  isArchived: boolean;
+
   @Index('IDX_STUDENT_USER_ID', { unique: true })
   @Column({ name: 'user_id', type: 'uuid', nullable: true })
   userId: string | null;

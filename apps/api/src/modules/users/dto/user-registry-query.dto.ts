@@ -32,6 +32,15 @@ export class UserRegistryQueryDto {
   @IsString()
   accountStatuses?: string;
 
+  /**
+   * Soft-archive filter for student_profile rows (no platform account):
+   * active (default) | archived | all.
+   * Does not affect registered accounts (users.status / blocked).
+   */
+  @IsOptional()
+  @IsEnum(['active', 'archived', 'all'])
+  archiveStatus?: 'active' | 'archived' | 'all';
+
   @IsOptional()
   @IsString()
   createdFrom?: string;

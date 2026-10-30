@@ -334,6 +334,51 @@ export class StudentsService {
     return this.studentDeletion.deleteStudent(id);
   }
 
+  /**
+   * Soft-archive / restore a school student card that has no platform user.
+   * Registered students keep users.status=blocked — this path refuses userId != null.
+   * Does not delete lessons, payments, attendance, or teacher assignment.
+   */
+  async setArchived(
+    actor: JwtPayload,
+    id: string,
+    archived: boolean,
+  ): Promise<StudentEntity> {
+    if (normalizeRole(actor.role) !== 'admin') {
+      throw new ForbiddenException('Архивировать учеников может только администратор');
+    }
+
+    const row = await this.repository.findById(id);
+    if (!row) {
+      throw new NotFoundException('Student not found');
+    }
+    if (row.mergedIntoStudentId) {
+      throw new BadRequestException(
+        'Нельзя архивировать профиль, объединённый с другим учеником',
+      );
+    }
+    if (row.userId) {
+      throw new BadRequestException(
+        'У этого ученика есть аккаунт. Используйте блокировку аккаунта, а не архив.',
+      );
+    }
+    if (row.status === 'inactive') {
+      throw new BadRequestException('Неактивный профиль нельзя архивировать');
+    }
+
+    if (Boolean(row.isArchived) === Boolean(archived)) {
+      const [enriched] = await this.applyUserTelegram([row]);
+      return enriched;
+    }
+
+    const updated = await this.repository.update(id, { isArchived: archived });
+    if (!updated) {
+      throw new NotFoundException('Student not found');
+    }
+    const [enriched] = await this.applyUserTelegram([updated]);
+    return enriched;
+  }
+
   findMergeCandidates(params: { primaryStudentId: string; search?: string }) {
     return this.studentMerge.findMergeCandidates(params);
   }

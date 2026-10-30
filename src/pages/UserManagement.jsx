@@ -48,6 +48,7 @@ import {
   REGISTRY_STATUS_OPTIONS,
   ACCOUNT_STATUS_OPTIONS,
   ACCOUNT_STATUS_LABEL,
+  ARCHIVE_STATUS_OPTIONS,
   ROLE_CONFIG,
   showOrphanStudentsNotice,
 } from './userManagement.constants';
@@ -72,9 +73,9 @@ function StatusBadge({ user }) {
   const label = ACCOUNT_STATUS_LABEL[key]
     || REGISTRY_STATUS_OPTIONS.find((s) => s.value === key)?.label
     || key;
-  const cls = key === 'active_account' || key === 'active'
+  const cls = key === 'active_account' || key === 'active' || key === 'profile_active'
     ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
-    : key === 'blocked'
+    : key === 'blocked' || key === 'archived'
       ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
       : key === 'no_account'
         ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300'
@@ -106,6 +107,7 @@ function draftFromFilters(filters) {
     roles: [...(filters.roles || [])],
     accountStatuses: [...(filters.accountStatuses || [])],
     statuses: [...(filters.statuses || [])],
+    archiveStatus: filters.archiveStatus || 'active',
     assignedTeacherId: filters.assignedTeacherId || '',
     createdFrom: filters.createdFrom || '',
     createdTo: filters.createdTo || '',
@@ -126,6 +128,11 @@ function buildFilterChips(filters, teacherOptions) {
   for (const status of filters.statuses || []) {
     const label = REGISTRY_STATUS_OPTIONS.find((s) => s.value === status)?.label || status;
     chips.push({ id: `status:${status}`, label: `Статус: ${label}` });
+  }
+  if (filters.archiveStatus && filters.archiveStatus !== 'active') {
+    const label = ARCHIVE_STATUS_OPTIONS.find((s) => s.value === filters.archiveStatus)?.label
+      || filters.archiveStatus;
+    chips.push({ id: 'archiveStatus', label: `Архив учеников: ${label}` });
   }
   if (filters.assignedTeacherId) {
     const label = teacherOptions.find((t) => t.value === filters.assignedTeacherId)?.label
@@ -336,6 +343,10 @@ export default function UserManagement() {
       updateFilters({ statuses: filters.statuses.filter((s) => s !== status) });
       return;
     }
+    if (chipId === 'archiveStatus') {
+      updateFilters({ archiveStatus: 'active' });
+      return;
+    }
     if (chipId === 'teacher') {
       updateFilters({ assignedTeacherId: '' });
       return;
@@ -436,8 +447,8 @@ export default function UserManagement() {
         />
       </div>
 
-      {/* Desktop: search only; filters stay in table headers */}
-      <div className="hidden lg:flex flex-col sm:flex-row gap-3 mb-4">
+      {/* Desktop: search + archive filter for no-account student cards */}
+      <div className="hidden lg:flex flex-col sm:flex-row gap-3 mb-4 items-stretch sm:items-center">
         <SearchField
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
@@ -445,6 +456,20 @@ export default function UserManagement() {
           className="flex-1 max-w-full sm:max-w-md"
           aria-label="Поиск пользователей"
         />
+        <label className="flex items-center gap-2 text-sm text-muted-foreground shrink-0">
+          <span className="whitespace-nowrap">Ученики без аккаунта</span>
+          <select
+            className="rounded-lg border bg-background px-3 py-2 text-sm min-h-touch text-foreground"
+            value={filters.archiveStatus || 'active'}
+            onChange={(e) => updateFilters({ archiveStatus: e.target.value, page: 1 })}
+            aria-label="Фильтр архива учеников без аккаунта"
+            data-testid="registry-archive-status-filter"
+          >
+            {ARCHIVE_STATUS_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {filtersActive && (
@@ -620,6 +645,13 @@ export default function UserManagement() {
               onChange={(statuses) => setDraftFilters((d) => ({ ...d, statuses }))}
             />
             <MobileSelectField
+              label="Ученики без аккаунта"
+              value={draftFilters.archiveStatus || 'active'}
+              onChange={(archiveStatus) => setDraftFilters((d) => ({ ...d, archiveStatus }))}
+              options={ARCHIVE_STATUS_OPTIONS}
+              hideEmpty
+            />
+            <MobileSelectField
               label="Преподаватель ученика"
               value={draftFilters.assignedTeacherId}
               onChange={(assignedTeacherId) => setDraftFilters((d) => ({ ...d, assignedTeacherId }))}
@@ -665,6 +697,7 @@ export default function UserManagement() {
                   roles: [],
                   accountStatuses: [],
                   statuses: [],
+                  archiveStatus: 'active',
                   assignedTeacherId: '',
                   createdFrom: '',
                   createdTo: '',

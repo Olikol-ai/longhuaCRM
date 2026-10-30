@@ -99,6 +99,7 @@ export default function UserEditDialog({ user, open, onOpenChange, onSaved, onMe
     phone: '',
     role: 'user',
     status: 'active',
+    profileArchived: false,
     assignedTeacherId: '',
     hourlyRate: '',
   });
@@ -122,6 +123,7 @@ export default function UserEditDialog({ user, open, onOpenChange, onSaved, onMe
       phone: user.phone || '',
       role: displayRole(user),
       status: user.status || 'active',
+      profileArchived: Boolean(user.is_archived) || user.display_status === 'archived',
       assignedTeacherId: user.assigned_teacher_id || '',
       hourlyRate: '',
     });
@@ -227,6 +229,10 @@ export default function UserEditDialog({ user, open, onOpenChange, onSaved, onMe
           phone,
           assigned_teacher: form.assignedTeacherId || null,
         });
+        const wasArchived = Boolean(user.is_archived) || user.display_status === 'archived';
+        if (Boolean(form.profileArchived) !== wasArchived) {
+          await api.students.setArchived(studentProfileId, form.profileArchived);
+        }
       } else {
         await api.users.update(user.id, {
           firstName,
@@ -334,7 +340,30 @@ export default function UserEditDialog({ user, open, onOpenChange, onSaved, onMe
             </p>
           </Section>
 
-          {!isStudentProfileOnly && (
+          {isStudentProfileOnly ? (
+            <Section title="Статус профиля">
+              <label className="block text-sm min-w-0">
+                <span className="text-muted-foreground">Статус ученика</span>
+                <select
+                  className="mt-1 w-full min-h-touch rounded-xl border border-border bg-background px-3 text-base"
+                  value={form.profileArchived ? 'archived' : 'active'}
+                  onChange={(e) => setForm((f) => ({
+                    ...f,
+                    profileArchived: e.target.value === 'archived',
+                  }))}
+                  data-testid="user-edit-student-archive-status"
+                >
+                  <option value="active">Активен</option>
+                  <option value="archived">В архиве</option>
+                </select>
+              </label>
+              <p className="text-sm text-muted-foreground">
+                Ученик без аккаунта. Архив скрывает карточку из обычных списков и выбора
+                при создании занятий, но сохраняет историю занятий и платежей.
+                Сейчас: {displayStatusLabel}
+              </p>
+            </Section>
+          ) : (
             <Section title="Роль и статус">
               <label className="block text-sm min-w-0">
                 <span className="text-muted-foreground">Роль</span>

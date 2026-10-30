@@ -18,6 +18,7 @@ import { JwtPayload } from '../auth/auth.service';
 import { CreateStudentDto } from './dto/create-student.dto';
 import { FilterQueryDto } from './dto/filter-query.dto';
 import { MergeStudentsDto } from './dto/merge-students.dto';
+import { SetStudentArchiveDto } from './dto/set-student-archive.dto';
 import { UpdateStudentDto } from './dto/update-student.dto';
 import { StudentsService } from './students.service';
 import { StudentBalancesService } from '../student-balances/student-balances.service';
@@ -103,6 +104,20 @@ export class StudentsController {
     @Body() dto: UpdateStudentDto,
   ) {
     return this.studentsService.update(user, id, dto);
+  }
+
+  /**
+   * Soft-archive / restore a no-account student card. Admin only.
+   * Does not replace users.status=blocked for registered accounts.
+   */
+  @Patch(':id/archive')
+  @Roles('admin')
+  setArchived(
+    @CurrentUser() actor: JwtPayload,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetStudentArchiveDto,
+  ) {
+    return this.studentsService.setArchived(actor, id, dto.archived);
   }
 
   @Post(':id/merge')

@@ -7,6 +7,7 @@ export function studentProfileToRegistryItem(
   teacher?: TeacherEntity | null,
 ): Record<string, unknown> {
   const fullName = formatStudentProfileDisplayName(student) || student.name;
+  const archived = Boolean(student.isArchived);
   return {
     id: student.id,
     entry_type: 'student_profile',
@@ -15,7 +16,9 @@ export function studentProfileToRegistryItem(
     role: 'student',
     account_role: 'student',
     account_status: 'no_account',
-    display_status: 'no_account',
+    // Lifecycle of the student card (not users.status). Active ↔ archived for no-account rows.
+    display_status: archived ? 'archived' : 'profile_active',
+    is_archived: archived,
     onboarding_state: null,
     first_name: student.firstName ?? '',
     last_name: student.lastName ?? '',

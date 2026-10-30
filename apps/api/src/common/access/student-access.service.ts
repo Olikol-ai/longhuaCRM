@@ -31,7 +31,12 @@ export class StudentAccessService {
     where: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     if (this.isAdmin(actor)) {
-      return filterToEntityWhere(where);
+      const scoped = filterToEntityWhere(where);
+      // Default lists hide soft-archived cards; admin may pass is_archived explicitly.
+      if (scoped.isArchived === undefined) {
+        scoped.isArchived = false;
+      }
+      return scoped;
     }
 
     const role = normalizeRole(actor.role);
@@ -53,6 +58,10 @@ export class StudentAccessService {
       // referral history but must never appear in the teacher's live notebook.
       if (scoped.status === undefined) {
         scoped.status = Not('inactive');
+      }
+      // Soft-archived no-account cards stay out of lesson/payment pickers.
+      if (scoped.isArchived === undefined) {
+        scoped.isArchived = false;
       }
       return scoped;
     }
@@ -170,6 +179,7 @@ export class StudentAccessService {
   async listStudentsForPayments(actor: DomainAccessActor): Promise<StudentEntity[]> {
     if (this.isAdmin(actor)) {
       return this.studentRepo.find({
+        where: { isArchived: false },
         order: { name: 'ASC' },
       });
     }
@@ -183,6 +193,7 @@ export class StudentAccessService {
         where: {
           assignedTeacherId: teacher.id,
           status: Not('inactive'),
+          isArchived: false,
         },
         order: { name: 'ASC' },
       });

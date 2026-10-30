@@ -40,9 +40,20 @@ export class UserRegistryService {
     const limit = filters.limit ?? 25;
     const roles = this.parseCsv(filters.roles);
     const accountStatuses = this.parseCsv(filters.accountStatuses);
-    const includeUsers = this.shouldIncludeUsers(roles, accountStatuses);
-    const includePending = this.shouldIncludePendingRegistrations(filters, roles, accountStatuses);
-    const includeStudentProfiles = this.shouldIncludeStudentProfiles(filters, roles, accountStatuses);
+    const archiveStatus = this.normalizeArchiveStatus(filters.archiveStatus);
+    const includeUsers = this.shouldIncludeUsers(roles, accountStatuses, archiveStatus);
+    const includePending = this.shouldIncludePendingRegistrations(
+      filters,
+      roles,
+      accountStatuses,
+      archiveStatus,
+    );
+    const includeStudentProfiles = this.shouldIncludeStudentProfiles(
+      filters,
+      roles,
+      accountStatuses,
+      archiveStatus,
+    );
     const sourceCount = [includeUsers, includePending, includeStudentProfiles].filter(Boolean).length;
 
     if (sourceCount === 1 && includeUsers) {
@@ -86,6 +97,7 @@ export class UserRegistryService {
 
   async findStudentRegistryItem(id: string): Promise<Record<string, unknown> | null> {
     const row = await this.studentRepo.findOne({ where: { id } });
+    // Archived no-account cards remain readable (edit / restore). Merged/inactive shells stay hidden.
     if (!row || row.status === 'inactive' || row.userId || row.mergedIntoStudentId) {
       return null;
     }
@@ -186,10 +198,35 @@ export class UserRegistryService {
       .where('s.user_id IS NULL')
       .andWhere("s.status != 'inactive'")
       .andWhere('s.merged_into_student_id IS NULL');
+    this.applyStudentProfileArchiveFilter(qb, filters.archiveStatus);
     this.applyStudentProfileSearch(qb, filters.search);
     this.applyStudentProfileTeacherFilter(qb, filters.assignedTeacherId);
     this.applyStudentProfileCreatedRange(qb, filters.createdFrom, filters.createdTo);
     return qb;
+  }
+
+  private normalizeArchiveStatus(
+    value: UserRegistryQueryDto['archiveStatus'],
+  ): 'active' | 'archived' | 'all' {
+    if (value === 'archived' || value === 'all') {
+      return value;
+    }
+    return 'active';
+  }
+
+  private applyStudentProfileArchiveFilter(
+    qb: SelectQueryBuilder<StudentEntity>,
+    archiveStatus: UserRegistryQueryDto['archiveStatus'],
+  ): void {
+    const normalized = this.normalizeArchiveStatus(archiveStatus);
+    if (normalized === 'archived') {
+      qb.andWhere('s.is_archived = true');
+      return;
+    }
+    if (normalized === 'all') {
+      return;
+    }
+    qb.andWhere('s.is_archived = false');
   }
 
   private fetchMatchingStudentProfiles(
@@ -277,7 +314,12 @@ export class UserRegistryService {
     filters: UserRegistryQueryDto,
     roles: string[],
     accountStatuses: string[],
+    archiveStatus: 'active' | 'archived' | 'all',
   ): boolean {
+    // Archived view is only for no-account student cards.
+    if (archiveStatus === 'archived') {
+      return false;
+    }
     if (filters.assignedTeacherId) {
       return false;
     }
@@ -294,6 +336,7 @@ export class UserRegistryService {
     filters: UserRegistryQueryDto,
     roles: string[],
     accountStatuses: string[],
+    archiveStatus: 'active' | 'archived' | 'all',
   ): boolean {
     if (accountStatuses.length > 0 && !accountStatuses.includes('no_account')) {
       return false;
@@ -301,10 +344,19 @@ export class UserRegistryService {
     if (roles.length > 0 && !roles.includes('student')) {
       return false;
     }
-    return true;
+    return archiveStatus === 'active'
+      || archiveStatus === 'archived'
+      || archiveStatus === 'all';
   }
 
-  private shouldIncludeUsers(roles: string[], accountStatuses: string[]): boolean {
+  private shouldIncludeUsers(
+    roles: string[],
+    accountStatuses: string[],
+    archiveStatus: 'active' | 'archived' | 'all',
+  ): boolean {
+    if (archiveStatus === 'archived') {
+      return false;
+    }
     if (accountStatuses.length > 0) {
       const allowsAccounts = accountStatuses.some((value) =>
         ['active_account', 'blocked'].includes(value),

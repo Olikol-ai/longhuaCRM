@@ -3,11 +3,16 @@ export function parseRegistryFilters(searchParams) {
   const roles = searchParams.get('roles')?.split(',').filter(Boolean) ?? [];
   const statuses = searchParams.get('statuses')?.split(',').filter(Boolean) ?? [];
   const accountStatuses = searchParams.get('accountStatuses')?.split(',').filter(Boolean) ?? [];
+  const archiveRaw = searchParams.get('archiveStatus') ?? 'active';
+  const archiveStatus = ['all', 'active', 'archived'].includes(archiveRaw)
+    ? archiveRaw
+    : 'active';
   return {
     search: searchParams.get('search') ?? '',
     roles,
     statuses,
     accountStatuses,
+    archiveStatus,
     createdFrom: searchParams.get('createdFrom') ?? '',
     createdTo: searchParams.get('createdTo') ?? '',
     datePreset: searchParams.get('datePreset') ?? '',
@@ -26,6 +31,9 @@ export function serializeRegistryFilters(filters) {
   if (filters.roles?.length) params.set('roles', filters.roles.join(','));
   if (filters.statuses?.length) params.set('statuses', filters.statuses.join(','));
   if (filters.accountStatuses?.length) params.set('accountStatuses', filters.accountStatuses.join(','));
+  if (filters.archiveStatus && filters.archiveStatus !== 'active') {
+    params.set('archiveStatus', filters.archiveStatus);
+  }
   if (filters.createdFrom) params.set('createdFrom', filters.createdFrom);
   if (filters.createdTo) params.set('createdTo', filters.createdTo);
   if (filters.datePreset) params.set('datePreset', filters.datePreset);
@@ -48,6 +56,9 @@ export function buildRegistryQuery(filters) {
   if (filters.roles?.length) query.roles = filters.roles.join(',');
   if (filters.statuses?.length) query.statuses = filters.statuses.join(',');
   if (filters.accountStatuses?.length) query.accountStatuses = filters.accountStatuses.join(',');
+  if (filters.archiveStatus && filters.archiveStatus !== 'active') {
+    query.archiveStatus = filters.archiveStatus;
+  }
   if (filters.createdFrom) query.createdFrom = filters.createdFrom;
   if (filters.createdTo) query.createdTo = filters.createdTo;
   if (filters.assignedTeacherId) query.assignedTeacherId = filters.assignedTeacherId;
@@ -60,6 +71,7 @@ export function hasActiveFilters(filters) {
     || filters.roles?.length
     || filters.statuses?.length
     || filters.accountStatuses?.length
+    || (filters.archiveStatus && filters.archiveStatus !== 'active')
     || filters.createdFrom
     || filters.createdTo
     || filters.assignedTeacherId,

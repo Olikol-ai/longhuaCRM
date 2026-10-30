@@ -63,14 +63,17 @@ describe('StudentAccessService payment ACL', () => {
     expect(ids).toEqual(expect.arrayContaining(['stu-a', 'stu-b']));
   });
 
-  it('listStudentsForPayments: admin sees every student regardless of assignment', async () => {
+  it('listStudentsForPayments: admin sees every non-archived student regardless of assignment', async () => {
     studentRepo.find.mockResolvedValue([
       { id: 'a', assignedTeacherId: null, name: 'Аня' },
       { id: 'b', assignedTeacherId: 'teacher-other', name: 'Боря' },
     ]);
     const rows = await service.listStudentsForPayments(actor('admin'));
     expect(rows).toHaveLength(2);
-    expect(studentRepo.find).toHaveBeenCalledWith({ order: { name: 'ASC' } });
+    expect(studentRepo.find).toHaveBeenCalledWith({
+      where: { isArchived: false },
+      order: { name: 'ASC' },
+    });
   });
 
   it('listStudentsForPayments: teacher sees only assigned (not by creator)', async () => {
@@ -80,7 +83,10 @@ describe('StudentAccessService payment ACL', () => {
     expect(rows).toHaveLength(1);
     expect(studentRepo.find).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ assignedTeacherId: 'teacher-1' }),
+        where: expect.objectContaining({
+          assignedTeacherId: 'teacher-1',
+          isArchived: false,
+        }),
         order: { name: 'ASC' },
       }),
     );

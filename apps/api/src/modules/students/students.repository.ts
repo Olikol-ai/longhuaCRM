@@ -24,6 +24,9 @@ export class StudentsRepository {
   /**
    * Uses persisted Student.lessonBalance (updated by StudentBalanceService).
    * Does not recompute balance from lessons.
+   *
+   * Soft-archived cards (`is_archived = true`) are excluded in SQL — they must
+   * not appear on the admin home “low balance / renew pack” widgets or counters.
    */
   findActiveWithLowBalance(
     maxBalance: number = LOW_LESSON_BALANCE_THRESHOLD,
@@ -31,6 +34,7 @@ export class StudentsRepository {
     return this.repo.find({
       where: {
         status: 'active',
+        isArchived: false,
         lessonBalance: LessThanOrEqual(maxBalance),
       },
       order: {
@@ -41,15 +45,20 @@ export class StudentsRepository {
   }
 
   countActive(): Promise<number> {
-    return this.repo.count({ where: { status: 'active' } });
+    return this.repo.count({ where: { status: 'active', isArchived: false } });
   }
 
+  /**
+   * Admin dashboard KPI: active, non-archived students with balance ≤ threshold.
+   * Filter is applied in the database WHERE clause (not in the frontend).
+   */
   countActiveWithLowBalance(
     maxBalance: number = LOW_LESSON_BALANCE_THRESHOLD,
   ): Promise<number> {
     return this.repo.count({
       where: {
         status: 'active',
+        isArchived: false,
         lessonBalance: LessThanOrEqual(maxBalance),
       },
     });
@@ -60,6 +69,7 @@ export class StudentsRepository {
     return this.repo
       .createQueryBuilder('s')
       .where('s.status = :status', { status: 'active' })
+      .andWhere('s.is_archived = false')
       .andWhere('s.birthday IS NOT NULL')
       .orderBy('s.name', 'ASC')
       .getMany();

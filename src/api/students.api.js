@@ -34,4 +34,15 @@ export const students = {
       body: JSON.stringify({ secondaryStudentId }),
     });
   },
+
+  /**
+   * Soft-archive / restore a no-account student card (admin only).
+   * PATCH /students/:id/archive { archived: boolean }
+   */
+  setArchived(studentId, archived) {
+    return apiFetch(`/students/${studentId}/archive`, {
+      method: 'PATCH',
+      body: JSON.stringify({ archived: Boolean(archived) }),
+    });
+  },
 };

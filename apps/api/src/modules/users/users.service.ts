@@ -84,7 +84,7 @@ export class UsersService {
   async listDirectory(): Promise<Record<string, unknown>[]> {
     const [users, students, teachers, tutors] = await Promise.all([
       this.usersRepository.findAll(),
-      this.studentRepo.find({ where: { status: Not('inactive') } }),
+      this.studentRepo.find({ where: { status: Not('inactive'), isArchived: false } }),
       this.teacherRepo.find({ where: { status: Not('inactive') } }),
       this.tutorRepo.find({ where: { status: Not('inactive') } }),
     ]);
@@ -110,7 +110,7 @@ export class UsersService {
       ),
     );
 
-    for (const student of students.filter((row) => !row.userId)) {
+    for (const student of students.filter((row) => !row.userId && !row.isArchived)) {
       entries.push(studentProfileToDirectoryEntry(student));
     }
 
