@@ -47,21 +47,24 @@ export async function resolveMaterialOpenUrl(material) {
     return classified.openUrl;
   }
 
+  // Always mint a fresh signed URL when we have a material id.
+  // Never reuse a stored /api/files/signed/... path — those expire (~15 min) and
+  // look like "no access" even when personal grants are still valid.
+  if (material?.id) {
+    const data = await apiFetch(`/files/material/${material.id}/url`);
+    const signed = String(data?.url ?? '').trim();
+    if (!signed) {
+      throw new Error('Нет доступа к файлу материала');
+    }
+    return signed;
+  }
+
   const fileUrl = classified.openUrl || storedMaterialUrl(material);
   if (isDirectOpenableUrl(fileUrl)) {
     return fileUrl;
   }
 
-  if (!material?.id) {
-    throw new Error('У материала нет файла');
-  }
-
-  const data = await apiFetch(`/files/material/${material.id}/url`);
-  const signed = String(data?.url ?? '').trim();
-  if (!signed) {
-    throw new Error('Нет доступа к файлу материала');
-  }
-  return signed;
+  throw new Error('У материала нет файла');
 }
 
 async function notifyCanvaAccessModel(material) {
@@ -76,6 +79,23 @@ async function notifyCanvaAccessModel(material) {
   } catch {
     // Toast is optional; opening the URL still proceeds.
   }
+}
+
+/**
+ * Open an external http(s) URL in a new tab.
+ * Uses a real <a> so target="_blank" and rel="noopener noreferrer" are applied.
+ */
+export function openExternalUrlInNewTab(url) {
+  const href = String(url || '').trim();
+  if (!href) return;
+  const a = document.createElement('a');
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.referrerPolicy = 'no-referrer';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }
 
 /**
@@ -98,6 +118,13 @@ export async function openMaterial(material) {
   }
 
   logMaterialOpenDiagnostics(material);
+
+  const classified = classifyMaterialOpenUrl(storedMaterialUrl(material));
+  if (classified.kind === 'external-canva' || classified.kind === 'external-http') {
+    await notifyCanvaAccessModel(material);
+    openExternalUrlInNewTab(classified.openUrl);
+    return classified.openUrl;
+  }
 
   // Keep a handle to the blank tab. Avoid "noopener" on the initial open —
   // modern browsers return null with noopener, which forced a second open after

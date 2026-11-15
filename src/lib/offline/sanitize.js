@@ -58,23 +58,41 @@ export function sanitizeForOffline(data) {
   }
 }
 
-/** Materials: keep metadata fields only (no binary / no signed URLs with tokens). */
+/**
+ * Materials offline snapshot: keep display/ACL metadata, drop file bytes and
+ * open URLs (signed tokens /uploads paths must be re-issued online via /url).
+ */
 export function sanitizeMaterialMetaList(rows) {
   const list = Array.isArray(rows) ? rows : [];
   return list.map((row) => {
     if (!row || typeof row !== 'object') return row;
+    const title = row.title ?? row.name ?? null;
+    const mime = row.mime_type ?? row.mimeType ?? row.type ?? null;
+    const fileType = row.file_type ?? row.fileType ?? null;
     return sanitizeForOffline({
       id: row.id,
-      name: row.name ?? row.title ?? row.file_name ?? null,
-      type: row.type ?? row.mime_type ?? row.mimeType ?? null,
+      title,
+      name: title,
+      file_type: fileType,
+      mime_type: mime,
+      type: fileType || mime,
       folder_id: row.folder_id ?? row.folderId ?? null,
       course_id: row.course_id ?? row.courseId ?? null,
-      size: row.size ?? row.file_size ?? row.bytes ?? null,
+      size: row.size ?? row.file_size_bytes ?? row.file_size ?? row.bytes ?? null,
+      file_size_bytes: row.file_size_bytes ?? row.fileSizeBytes ?? null,
+      original_filename: row.original_filename ?? row.originalFilename ?? null,
+      stored_filename: row.stored_filename ?? row.storedFilename ?? null,
+      status: row.status ?? null,
+      created_by_user_id: row.created_by_user_id ?? row.createdByUserId ?? null,
+      access_sources: row.access_sources ?? row.accessSources ?? null,
       access: row.access ?? null,
       updated_at: row.updated_at ?? row.updatedAt ?? row.created_date ?? null,
-      created_date: row.created_date ?? null,
-      owner_id: row.owner_id ?? null,
-      file_name: row.file_name ?? null,
+      created_date: row.created_date ?? row.createdAt ?? null,
+      // Explicitly omit file_url / signed paths — open/download only online.
+      file_url: undefined,
+      fileUrl: undefined,
+      external_link: undefined,
+      externalLink: undefined,
     });
   });
 }

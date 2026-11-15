@@ -65,6 +65,15 @@ describe('Canva material URL contract', () => {
     assert.doesNotMatch(urlLib, /\/api\/canva/);
   });
 
+  it('opens external http URLs via target=_blank rel=noopener noreferrer', () => {
+    const urlLib = read('src/lib/materialUrl.js');
+    assert.match(urlLib, /openExternalUrlInNewTab/);
+    assert.match(urlLib, /target = '_blank'/);
+    assert.match(urlLib, /rel = 'noopener noreferrer'/);
+    assert.match(urlLib, /external-http/);
+    assert.match(urlLib, /kind === 'external-canva' \|\| classified\.kind === 'external-http'/);
+  });
+
   it('backend returns stored Canva URL instead of signing it', () => {
     const service = read('apps/api/src/modules/files/secure-files.service.ts');
     assert.match(service, /external-canva/);

@@ -1,10 +1,26 @@
+import { OFFLINE_RESOURCES } from './constants.js';
 import { getSnapshot, putSnapshot } from './offlineRepository.js';
+import { sanitizeMaterialMetaList } from './sanitize.js';
 import {
   isLikelyNetworkError,
   markNetworkDegraded,
   markNetworkOffline,
   markNetworkOnline,
 } from './offlineStatus.js';
+
+/** Persist a scrubbed copy for materials; UI always receives the fetcher payload. */
+function storagePayload(resource, data) {
+  if (resource !== OFFLINE_RESOURCES.MATERIALS || !data || typeof data !== 'object') {
+    return data;
+  }
+  if (!Array.isArray(data.materials)) {
+    return data;
+  }
+  return {
+    ...data,
+    materials: sanitizeMaterialMetaList(data.materials),
+  };
+}
 
 /**
  * Online: run fetcher, save snapshot, return fresh data.
@@ -37,7 +53,7 @@ export async function readWithOfflineFallback({
       role,
       resource,
       resourceKey,
-      data,
+      data: storagePayload(resource, data),
       source: 'api',
       ttlMs,
     });

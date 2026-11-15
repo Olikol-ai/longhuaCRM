@@ -55,7 +55,15 @@ describe('materials performance contract', () => {
     const url = read('src/lib/materialUrl.js');
     assert.match(manager, /openMaterial\(mat\)/);
     assert.doesNotMatch(manager, /resolveMaterialOpenUrl/);
+    assert.doesNotMatch(manager, /sanitizeMaterialMetaList/);
     assert.match(url, /\/files\/material\/\$\{material\.id\}\/url/);
+    // Fresh /url every open — never reuse stored signed paths (TTL expiry).
+    const resolveFn = url.slice(
+      url.indexOf('export async function resolveMaterialOpenUrl'),
+      url.indexOf('async function notifyCanvaAccessModel'),
+    );
+    assert.match(resolveFn, /material\?\.id/);
+    assert.match(resolveFn, /\/files\/material\/\$\{material\.id\}\/url/);
   });
 
   it('opens signed materials by navigation (no full-file blob wait)', () => {

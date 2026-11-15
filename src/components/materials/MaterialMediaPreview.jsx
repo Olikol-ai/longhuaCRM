@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import AuthenticatedAudio from '@/components/media/AuthenticatedAudio';
 import { resolveMaterialOpenUrl } from '@/lib/materialUrl';
-import { isAudioMaterial, isVideoMaterial } from '@/lib/materialMeta';
+import { isAudioMaterial, isInAppMediaMaterial, isVideoMaterial } from '@/lib/materialMeta';
 import { withAccessToken } from '@/lib/auth-media-url';
 
 /**
@@ -35,12 +35,16 @@ export default function MaterialMediaPreview({ material, onClose }) {
     };
   }, [material?.id, material?.file_url]);
 
-  const audio = isAudioMaterial(material);
-  const video = isVideoMaterial(material);
+  const inApp = isInAppMediaMaterial(material);
+  const audio = inApp && isAudioMaterial(material);
+  const video = inApp && isVideoMaterial(material);
   const mediaSrc = url ? withAccessToken(url) : null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+      data-testid="material-media-preview"
+    >
       <div className="w-full max-w-xl rounded-2xl border border-border bg-card shadow-xl">
         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div className="min-w-0">
@@ -51,7 +55,13 @@ export default function MaterialMediaPreview({ material, onClose }) {
               {audio ? 'Аудио' : video ? 'Видео' : 'Медиафайл'}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-2 rounded-lg hover:bg-muted shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg hover:bg-muted shrink-0"
+            data-testid="material-media-preview-close"
+            aria-label="Закрыть"
+          >
             <X className="h-5 w-5 text-muted-foreground" />
           </button>
         </div>

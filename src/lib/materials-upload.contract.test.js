@@ -89,7 +89,20 @@ describe('materials upload integrity', () => {
     const preview = read('src/components/materials/MaterialMediaPreview.jsx');
     const manager = read('src/components/materials/MaterialManager.jsx');
     assert.match(preview, /AuthenticatedAudio/);
+    assert.match(preview, /isInAppMediaMaterial/);
     assert.match(manager, /MaterialMediaPreview/);
     assert.match(manager, /isInAppMediaMaterial/);
+  });
+
+  it('saves type Ссылка as link/canva and does not sniff URL extension', () => {
+    const dialog = read('src/components/materials/MaterialDialog.jsx');
+    const meta = read('src/lib/materialMeta.js');
+    assert.match(dialog, /sourceMode === 'link'/);
+    assert.match(dialog, /file_type: detectLinkType\(link\)/);
+    assert.match(dialog, /payload\.file_type = detectLinkType\(link\)/);
+    assert.match(meta, /Never inferred from URL extension/);
+    assert.match(meta, /isCanvaUrlString\(url\)\) return 'canva'/);
+    assert.doesNotMatch(meta, /youtu\.be'\) return 'video'/);
+    assert.match(dialog, /previousType === 'link' \|\| previousType === 'canva'/);
   });
 });

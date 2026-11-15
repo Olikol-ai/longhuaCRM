@@ -217,7 +217,10 @@ export default function MaterialDialog({
         if (sourceMode === 'link') {
           const link = form.external_link.trim();
           payload.file_url = link;
-          payload.file_type = detectLinkType(link);
+          const previousType = material.file_type || material.fileType;
+          if (!previousType || previousType === 'link' || previousType === 'canva' || previousType === 'other') {
+            payload.file_type = detectLinkType(link);
+          }
         } else if (file) {
           Object.assign(payload, await uploadSelectedFile());
         }

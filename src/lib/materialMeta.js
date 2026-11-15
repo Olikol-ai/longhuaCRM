@@ -93,11 +93,12 @@ export function detectFileType(filename) {
   return 'other';
 }
 
+/**
+ * Type stored when the teacher explicitly chose «Ссылка».
+ * Never inferred from URL extension or remote MIME (a Dropbox .mp3 is still a link).
+ */
 export function detectLinkType(url) {
-  const lower = String(url || '').toLowerCase();
-  if (lower.includes('youtube.com') || lower.includes('youtu.be')) return 'video';
   if (isCanvaUrlString(url)) return 'canva';
-  if (lower.includes('docs.google.com/presentation')) return 'link';
   return 'link';
 }
 
@@ -250,30 +251,49 @@ export function isLinkMaterial(material) {
 function materialFilenameHint(material) {
   return (
     material?.original_filename
+    || material?.originalFilename
     || material?.stored_filename
+    || material?.storedFilename
     || material?.file_url
+    || material?.fileUrl
     || material?.title
+    || material?.name
     || ''
   );
 }
 
+export function isLocallyHostedMaterial(material) {
+  if (!material) return false;
+  const classified = classifyMaterialOpenUrl(storedMaterialUrl(material));
+  return classified.kind === 'local-upload' || classified.kind === 'empty';
+}
+
 export function isAudioMaterial(material) {
   if (!material) return false;
-  if (material.file_type === 'audio') return true;
-  const mime = String(material.mime_type || '').toLowerCase();
+  const type = material.file_type || material.fileType;
+  if (type === 'link' || type === 'canva') return false;
+  if (type === 'audio') return true;
+  if (!isLocallyHostedMaterial(material)) return false;
+  const mime = String(material.mime_type || material.mimeType || material.type || '').toLowerCase();
   if (mime.startsWith('audio/')) return true;
   return AUDIO_EXT.has(extensionOf(materialFilenameHint(material)));
 }
 
 export function isVideoMaterial(material) {
   if (!material) return false;
-  if (material.file_type === 'video') return true;
-  const mime = String(material.mime_type || '').toLowerCase();
+  const type = material.file_type || material.fileType;
+  if (type === 'link' || type === 'canva') return false;
+  if (type === 'video') return true;
+  if (!isLocallyHostedMaterial(material)) return false;
+  const mime = String(material.mime_type || material.mimeType || material.type || '').toLowerCase();
   if (mime.startsWith('video/')) return true;
   return VIDEO_EXT.has(extensionOf(materialFilenameHint(material)));
 }
 
 /** Audio/video that should open in the CRM media preview (not a raw new tab). */
 export function isInAppMediaMaterial(material) {
+  if (!material) return false;
+  if (isExternalLinkMaterial(material)) return false;
+  if (!isLocallyHostedMaterial(material)) return false;
   return isAudioMaterial(material) || isVideoMaterial(material);
 }

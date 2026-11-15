@@ -32,7 +32,6 @@ import { OfflineSnapshotBanner } from '@/components/pwa/OfflineSnapshotBanner';
 import {
   OFFLINE_RESOURCES,
   readWithOfflineFallback,
-  sanitizeMaterialMetaList,
 } from '@/lib/offline';
 import {
   ResizableHandle,
@@ -205,8 +204,10 @@ export default function MaterialManager() {
         resource: OFFLINE_RESOURCES.MATERIALS,
         resourceKey,
         fetcher: async () => {
+          // Full API rows for UI (file_type / mime / file_url / access_sources).
+          // Offline snapshot scrubbing happens inside readWithOfflineFallback.
           const mats = await api.materials.list('-created_date', undefined, scope);
-          return { materials: sanitizeMaterialMetaList(mats) };
+          return { materials: Array.isArray(mats) ? mats : [] };
         },
       });
       if (reqId !== materialsRequestId.current) return;

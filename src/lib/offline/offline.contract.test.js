@@ -191,20 +191,38 @@ describe('Offline IndexedDB layer (Stage 3)', () => {
     assert.equal(stripAuthFromUrl('https://x/?access_token=abc&v=1').includes('abc'), false);
   });
 
-  it('materials metadata sanitizer drops binaries', () => {
+  it('materials metadata sanitizer keeps type fields but drops open URLs', () => {
     const rows = sanitizeMaterialMetaList([
       {
         id: 'm1',
-        name: 'Doc',
-        type: 'pdf',
-        size: 12,
+        title: '01-1 диалог №1',
+        file_type: 'audio',
+        mime_type: 'audio/mpeg',
+        original_filename: '01-1.mp3',
+        created_by_user_id: 'user-1',
+        access_sources: [{ type: 'personal', label: 'Персональный доступ' }],
         file_url: '/uploads/x?access_token=tok',
         blob: 'huge',
       },
     ]);
     assert.equal(rows[0].id, 'm1');
+    assert.equal(rows[0].title, '01-1 диалог №1');
+    assert.equal(rows[0].file_type, 'audio');
+    assert.equal(rows[0].mime_type, 'audio/mpeg');
+    assert.equal(rows[0].original_filename, '01-1.mp3');
+    assert.equal(rows[0].created_by_user_id, 'user-1');
+    assert.equal(rows[0].access_sources?.[0]?.type, 'personal');
     assert.equal(rows[0].blob, undefined);
     assert.equal(rows[0].file_url, undefined);
+  });
+
+  it('MaterialManager keeps full API materials online (sanitize only for offline store)', () => {
+    const manager = readFileSync(join(root, 'src/components/materials/MaterialManager.jsx'), 'utf8');
+    const sync = readFileSync(join(root, 'src/lib/offline/offlineSync.js'), 'utf8');
+    assert.doesNotMatch(manager, /sanitizeMaterialMetaList/);
+    assert.match(manager, /materials: Array\.isArray\(mats\) \? mats : \[\]/);
+    assert.match(sync, /sanitizeMaterialMetaList/);
+    assert.match(sync, /storagePayload/);
   });
 
   it('chat messages are capped', () => {
