@@ -2,13 +2,14 @@ import { test, expect } from '@playwright/test';
 import { createRequire } from 'module';
 import { randomUUID } from 'crypto';
 import { apiLogin, apiRequest, loginViaApi } from './api-helpers';
+import { assertBrowserSafeDatabase, resolveBrowserE2eDatabaseUrl } from './db-guard';
 
 const require = createRequire(import.meta.url);
 const bcrypt = require('../../apps/api/node_modules/bcryptjs');
 const pg = require('../../apps/api/node_modules/pg');
 
-const DATABASE_URL =
-  process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/longhua';
+const DATABASE_URL = resolveBrowserE2eDatabaseUrl();
+assertBrowserSafeDatabase(DATABASE_URL);
 
 const YANDEX_LINK_ID = 'c7d34829-1d86-4496-89f3-e894eb8fbeaa';
 const UPLOADED_MP3_ID = '3e5785a7-4232-4928-be8b-e7f094ab6ea2';

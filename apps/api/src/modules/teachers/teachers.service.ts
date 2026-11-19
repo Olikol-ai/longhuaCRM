@@ -3,6 +3,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, In, Repository } from 'typeorm';
 import { TeacherAccessService } from '../../common/access/teacher-access.service';
 import { normalizeRole } from '../../common/constants/roles';
+import {
+  isTestEnvironment,
+  TEST_EMAIL_DOMAIN,
+} from '../../common/security/email-validation';
 import { JwtPayload } from '../auth/auth.service';
 import { ChatMembershipSyncService } from '../chats/services/chat-membership-sync.service';
 import {
@@ -46,18 +50,30 @@ export class TeachersService {
   ) {}
 
   /**
-   * Canonical active teachers for salary / admin directories.
+   * Canonical active teachers for salary / admin / lesson-assignment directories.
    * Requires: Teacher.status=active, linked User exists, role=teacher, status=active.
+   * Outside NODE_ENV=test, excludes reserved automated e2e emails (@test.local).
    */
   private buildActiveDirectoryQuery() {
-    return this.userRepo.manager
+    const qb = this.userRepo.manager
       .getRepository(TeacherEntity)
       .createQueryBuilder('t')
       .innerJoin(UserEntity, 'u', 'u.id = t.user_id')
       .where('t.status = :teacherStatus', { teacherStatus: 'active' })
       .andWhere('u.role = :role', { role: 'teacher' })
-      .andWhere('u.status = :userStatus', { userStatus: 'active' })
-      .orderBy('t.name', 'ASC');
+      .andWhere('u.status = :userStatus', { userStatus: 'active' });
+
+    if (!isTestEnvironment()) {
+      // Official reserved domain from email-validation.ts — not a name/email heuristic.
+      const testSuffix = `@${TEST_EMAIL_DOMAIN}`;
+      qb.andWhere(
+        'LOWER(COALESCE(u.email, :empty)) NOT LIKE :testEmail'
+        + ' AND LOWER(COALESCE(t.email, :empty)) NOT LIKE :testEmail',
+        { empty: '', testEmail: `%${testSuffix}` },
+      );
+    }
+
+    return qb.orderBy('t.name', 'ASC');
   }
 
   async findActive(): Promise<TeacherEntity[]> {
@@ -182,7 +198,8 @@ export class TeachersService {
     const slotFrom = this.scheduleService.normalizeTime(startTime);
     const slotTo = this.scheduleService.addMinutesToTime(slotFrom, duration);
 
-    const activeTeachers = await this.repository.filter({ status: 'active' });
+    // Same SSOT as GET /teachers and GET /teachers/active (linked active User + no e2e accounts).
+    const activeTeachers = await this.buildActiveDirectoryQuery().getMany();
     if (activeTeachers.length === 0) {
       return [];
     }

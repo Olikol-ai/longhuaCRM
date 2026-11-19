@@ -2,13 +2,14 @@ import { test, expect } from '@playwright/test';
 import { createRequire } from 'module';
 import { randomUUID } from 'crypto';
 import { apiLogin, apiRequest, loginViaApi } from './api-helpers';
+import { assertBrowserSafeDatabase, resolveBrowserE2eDatabaseUrl } from './db-guard';
 
 const require = createRequire(import.meta.url);
 const bcrypt = require('../../apps/api/node_modules/bcryptjs');
 const pg = require('../../apps/api/node_modules/pg');
 
-const DATABASE_URL =
-  process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/longhua';
+const DATABASE_URL = resolveBrowserE2eDatabaseUrl();
+assertBrowserSafeDatabase(DATABASE_URL);
 
 async function seedTeacherAccount() {
   const suffix = randomUUID().slice(0, 8);

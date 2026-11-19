@@ -22,6 +22,15 @@ export function isTestEnvironment(): boolean {
   return process.env.NODE_ENV === 'test';
 }
 
+/**
+ * Official marker for automated e2e/playwright accounts (reserved domain test.local).
+ * Used by registration policy and operational teacher directories — not a name heuristic.
+ */
+export function isReservedAutomatedTestEmail(email: string | null | undefined): boolean {
+  const domain = getEmailDomain(String(email || '').trim().toLowerCase());
+  return domain === TEST_EMAIL_DOMAIN;
+}
+
 export function isProductionEnvironment(): boolean {
   return process.env.NODE_ENV === 'production';
 }
