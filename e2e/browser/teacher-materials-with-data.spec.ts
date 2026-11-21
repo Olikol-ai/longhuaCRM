@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createRequire } from 'module';
 import { randomUUID } from 'crypto';
 import { apiLogin, apiRequest, loginViaApi } from './api-helpers';
-import { assertBrowserSafeDatabase, resolveBrowserE2eDatabaseUrl } from './db-guard';
+import { assertBrowserSafeDatabase, assertConnectedDatabaseName, resolveBrowserE2eDatabaseUrl } from './db-guard';
 
 const require = createRequire(import.meta.url);
 const bcrypt = require('../../apps/api/node_modules/bcryptjs');
@@ -23,6 +23,8 @@ async function seedTeacherAccount() {
   const client = new pg.Client({ connectionString: DATABASE_URL });
   await client.connect();
   try {
+    const dbNameRes = await client.query('SELECT current_database() AS name');
+    assertConnectedDatabaseName(String(dbNameRes.rows[0]?.name || ''));
     await client.query(
       `INSERT INTO users (
         id, email, password_hash, role, status, email_verified,

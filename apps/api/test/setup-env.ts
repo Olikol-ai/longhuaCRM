@@ -9,11 +9,20 @@ if (existsSync(rootEnv)) {
 }
 
 const defaultDatabaseUrl = process.env.DATABASE_URL ?? '';
-if (!process.env.E2E_DATABASE_URL && defaultDatabaseUrl) {
-  process.env.E2E_DATABASE_URL = defaultDatabaseUrl.replace(/\/([^/?]+)(\?.*)?$/, '/longhua_e2e$2');
-}
+const explicitE2eUrl = String(process.env.E2E_DATABASE_URL || '').trim();
 
-if (process.env.E2E_DATABASE_URL) {
+if (explicitE2eUrl) {
+  // Explicit E2E_DATABASE_URL must already be an isolated DB — never silently accept production.
+  process.env.DATABASE_URL = explicitE2eUrl;
+} else if (defaultDatabaseUrl) {
+  // Root .env often points at production "longhua". API e2e always remaps to longhua_e2e.
+  process.env.E2E_DATABASE_URL = defaultDatabaseUrl.replace(
+    /\/([^/?]+)(\?.*)?$/,
+    '/longhua_e2e$2',
+  );
+  process.env.DATABASE_URL = process.env.E2E_DATABASE_URL;
+} else {
+  process.env.E2E_DATABASE_URL = 'postgresql://postgres:postgres@localhost:5432/longhua_e2e';
   process.env.DATABASE_URL = process.env.E2E_DATABASE_URL;
 }
 

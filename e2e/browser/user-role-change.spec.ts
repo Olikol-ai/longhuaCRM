@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { adminCredentials, apiLogin, apiRequest, loginViaApi } from './api-helpers';
-import { seedAwaitingRoleUser } from './seed-awaiting-user.mjs';
+import { seedAwaitingRoleUser } from './seed-awaiting-user';
 
 test.describe('User role change UI', () => {
   test('assigns student role to awaiting-role user without infinite loading', async ({ page }) => {

@@ -3,7 +3,7 @@ import {
   assertSafeTestDatabase,
   isProductionLonghuaDatabase,
   parseDatabaseName,
-} from './database-guard';
+} from '../../../test/database-guard';
 
 describe('database-guard', () => {
   it('parses database name from DATABASE_URL', () => {
@@ -32,5 +32,22 @@ describe('database-guard', () => {
     process.env.DATABASE_URL = prevUrl;
     if (prevAllow === undefined) delete process.env.ALLOW_PRODUCTION_TEST_DB;
     else process.env.ALLOW_PRODUCTION_TEST_DB = prevAllow;
+  });
+
+  it('rejects empty DATABASE_URL', () => {
+    const prevUrl = process.env.DATABASE_URL;
+    const prevAllow = process.env.ALLOW_PRODUCTION_TEST_DB;
+    delete process.env.DATABASE_URL;
+    delete process.env.ALLOW_PRODUCTION_TEST_DB;
+    expect(() => assertSafeTestDatabase('')).toThrow(/DATABASE_URL is empty/);
+    process.env.DATABASE_URL = prevUrl;
+    if (prevAllow === undefined) delete process.env.ALLOW_PRODUCTION_TEST_DB;
+    else process.env.ALLOW_PRODUCTION_TEST_DB = prevAllow;
+  });
+
+  it('rejects non-e2e database names', () => {
+    expect(() =>
+      assertSafeTestDatabase('postgresql://postgres:postgres@localhost:5432/longhua_staging'),
+    ).toThrow(/Refusing to run automated tests against database/);
   });
 });
