@@ -82,6 +82,8 @@ export type UpdateExamInput = {
   availableFrom?: Date | null;
   availableTo?: Date | null;
   rule?: ExamRuleInput;
+  /** When set, replaces all generation parts (draft only). */
+  parts?: CreateExamInput['parts'];
 };
 
 @Injectable()
@@ -187,7 +189,135 @@ export class ExamService {
     input: CreateExamInput,
     actor: DomainAccessActor,
   ): Promise<AssessmentExamEntity> {
-    for (const part of input.parts ?? []) {
+    const partsInput = input.parts ?? [];
+    if (!partsInput.length) {
+      throw new BadRequestException('Exam must have at least one part');
+    }
+
+    const exam = await this.exams.save({
+      name: input.name,
+      description: normalizeExamDescription(input.description),
+      availableFrom: input.availableFrom ?? null,
+      availableTo: input.availableTo ?? null,
+      createdByUserId: input.createdByUserId ?? actor.sub,
+      status: ContentLifecycleStatus.Draft,
+    });
+    await this.exams.saveRule(this.mapRule(exam.id, input.rule));
+    await this.replaceParts(exam.id, partsInput, actor);
+
+    const created = this.guard.requireFound(
+      await this.exams.findWithStructure(exam.id),
+      'Exam',
+    );
+    await this.journal.record({
+      actorUserId: actor.sub,
+      entityType: 'Exam',
+      entityId: created.id,
+      action: 'create',
+      summary: `Created exam «${created.name}» from ${partsInput.length} generation part(s)`,
+      newVersion: this.snapshot(created),
+    });
+    return created;
+  }
+
+  async update(
+    id: string,
+    input: UpdateExamInput,
+    actor: DomainAccessActor,
+  ): Promise<AssessmentExamEntity> {
+    await this.access.assertCanManageExam(actor, id);
+    const exam = this.guard.requireFound(await this.exams.findById(id), 'Exam');
+    this.guard.assertDraft(exam.status, 'Exam');
+    const before = this.snapshot(
+      this.guard.requireFound(await this.exams.findWithStructure(id), 'Exam'),
+    );
+
+    await this.exams.update(id, {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.description !== undefined
+        ? { description: normalizeExamDescription(input.description) }
+        : {}),
+      ...(input.availableFrom !== undefined ? { availableFrom: input.availableFrom } : {}),
+      ...(input.availableTo !== undefined ? { availableTo: input.availableTo } : {}),
+    });
+
+    if (input.rule) {
+      const existing = await this.exams.findRuleByExamId(id);
+      if (existing) {
+        await this.exams.saveRule({
+          ...existing,
+          ...this.mapRule(id, input.rule),
+          id: existing.id,
+        });
+      } else {
+        await this.exams.saveRule(this.mapRule(id, input.rule));
+      }
+    }
+
+    if (input.parts !== undefined) {
+      await this.replaceParts(id, input.parts, actor);
+    }
+
+    const updated = this.guard.requireFound(await this.exams.findWithStructure(id), 'Exam');
+    await this.journal.record({
+      actorUserId: actor.sub,
+      entityType: 'Exam',
+      entityId: id,
+      action: 'update',
+      summary: input.parts
+        ? `Updated exam «${updated.name}» structure (${input.parts.length} part(s))`
+        : `Updated exam «${updated.name}»`,
+      oldVersion: before,
+      newVersion: this.snapshot(updated),
+    });
+    return updated;
+  }
+
+  /**
+   * Replace generation parts of a draft exam. Caller must already assert ownership + draft.
+   */
+  private async replaceParts(
+    examId: string,
+    partsInput: NonNullable<CreateExamInput['parts']>,
+    actor: DomainAccessActor,
+  ): Promise<void> {
+    if (!partsInput.length) {
+      throw new BadRequestException('Exam must have at least one part');
+    }
+    await this.validatePartsInput(partsInput, actor);
+
+    // CASCADE deletes pool items via assessment_exam_part_pool_items.part_id.
+    await this.parts.delete({ examId });
+
+    for (const [index, part] of partsInput.entries()) {
+      const savedPart = await this.parts.save(
+        this.parts.create({
+          examId,
+          sortOrder: index,
+          partKind: part.partKind,
+          title: part.title ?? null,
+          selectCount: part.selectCount,
+        }),
+      );
+      await this.poolItems.save(
+        part.pool.map((item) =>
+          this.poolItems.create({
+            partId: savedPart.id,
+            questionId: item.questionId ?? null,
+            readingTaskId: part.partKind === 'reading' ? (item.readingTaskId ?? null) : null,
+            listeningTaskId:
+              part.partKind === 'listening' ? (item.listeningTaskId ?? null) : null,
+          }),
+        ),
+      );
+    }
+  }
+
+  private async validatePartsInput(
+    partsInput: NonNullable<CreateExamInput['parts']>,
+    actor: DomainAccessActor,
+  ): Promise<void> {
+    for (const part of partsInput) {
       if (part.pool.length < part.selectCount) {
         throw new BadRequestException(
           `Пул части «${part.title ?? part.partKind}» меньше select_count`,
@@ -224,105 +354,13 @@ export class ExamService {
         }
       }
     }
-
-    const exam = await this.exams.save({
-      name: input.name,
-      description: normalizeExamDescription(input.description),
-      availableFrom: input.availableFrom ?? null,
-      availableTo: input.availableTo ?? null,
-      createdByUserId: input.createdByUserId ?? actor.sub,
-      status: ContentLifecycleStatus.Draft,
-    });
-    await this.exams.saveRule(this.mapRule(exam.id, input.rule));
-
-    for (const [index, part] of (input.parts ?? []).entries()) {
-      const savedPart = await this.parts.save(
-        this.parts.create({
-          examId: exam.id,
-          sortOrder: index,
-          partKind: part.partKind,
-          title: part.title ?? null,
-          selectCount: part.selectCount,
-        }),
-      );
-      await this.poolItems.save(
-        part.pool.map((item) =>
-          this.poolItems.create({
-            partId: savedPart.id,
-            questionId: item.questionId ?? null,
-            readingTaskId: part.partKind === 'reading' ? (item.readingTaskId ?? null) : null,
-            listeningTaskId:
-              part.partKind === 'listening' ? (item.listeningTaskId ?? null) : null,
-          }),
-        ),
-      );
-    }
-
-    const created = this.guard.requireFound(
-      await this.exams.findWithStructure(exam.id),
-      'Exam',
-    );
-    await this.journal.record({
-      actorUserId: actor.sub,
-      entityType: 'Exam',
-      entityId: created.id,
-      action: 'create',
-      summary: `Created exam «${created.name}» from ${input.parts?.length ?? 0} generation part(s)`,
-      newVersion: this.snapshot(created),
-    });
-    return created;
   }
 
-  async update(
-    id: string,
-    input: UpdateExamInput,
-    actor: DomainAccessActor,
-  ): Promise<AssessmentExamEntity> {
-    await this.access.assertCanManageExam(actor, id);
-    const exam = this.guard.requireFound(await this.exams.findById(id), 'Exam');
-    this.guard.assertEditable(exam.status, 'Exam');
-    const before = this.snapshot(exam);
-
-    await this.exams.update(id, {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.description !== undefined
-        ? { description: normalizeExamDescription(input.description) }
-        : {}),
-      ...(input.availableFrom !== undefined ? { availableFrom: input.availableFrom } : {}),
-      ...(input.availableTo !== undefined ? { availableTo: input.availableTo } : {}),
-    });
-
-    if (input.rule) {
-      const existing = await this.exams.findRuleByExamId(id);
-      if (existing) {
-        await this.exams.saveRule({
-          ...existing,
-          ...this.mapRule(id, input.rule),
-          id: existing.id,
-        });
-      } else {
-        await this.exams.saveRule(this.mapRule(id, input.rule));
-      }
-    }
-
-    const updated = this.guard.requireFound(await this.exams.findWithStructure(id), 'Exam');
-    await this.journal.record({
-      actorUserId: actor.sub,
-      entityType: 'Exam',
-      entityId: id,
-      action: 'update',
-      summary: `Updated exam «${updated.name}»`,
-      oldVersion: before,
-      newVersion: this.snapshot(updated),
-    });
-    return updated;
-  }
-
-  /** Rebuild question pool from source ExamBlocks — draft or published (not archived). */
+  /** Rebuild question pool from source ExamBlocks — draft only. */
   async rebuild(id: string, actor: DomainAccessActor): Promise<AssessmentExamEntity> {
     await this.access.assertCanManageExam(actor, id);
     const exam = this.guard.requireFound(await this.exams.findWithStructure(id), 'Exam');
-    this.guard.assertEditable(exam.status, 'Exam');
+    this.guard.assertDraft(exam.status, 'Exam');
 
     const orderedIds = (exam.sections ?? [])
       .slice()

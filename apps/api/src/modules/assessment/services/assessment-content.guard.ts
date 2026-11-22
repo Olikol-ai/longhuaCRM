@@ -5,7 +5,10 @@ import {
 } from '@nestjs/common';
 import { ContentLifecycleStatus } from '../enums';
 
-/** Shared guards for draft → published → archived content. */
+/**
+ * Shared guards for draft → published → archived content.
+ * Domain rule (docs/assessment): published content is immutable in-place.
+ */
 @Injectable()
 export class AssessmentContentGuard {
   requireFound<T>(entity: T | null | undefined, label: string): T {
@@ -15,16 +18,26 @@ export class AssessmentContentGuard {
     return entity;
   }
 
-  /** @deprecated Prefer assertEditable — published content may be edited; snapshots protect attempts. */
+  /**
+   * Only draft content may be mutated in place.
+   * Published exams/questions/blocks stay frozen; attempts use snapshots.
+   */
   assertDraft(status: ContentLifecycleStatus, label: string): void {
-    this.assertEditable(status, label);
+    if (status === ContentLifecycleStatus.Published) {
+      throw new ConflictException(
+        `${label} is published and cannot be modified`,
+      );
+    }
+    if (status === ContentLifecycleStatus.Archived) {
+      throw new ConflictException(
+        `${label} is archived and cannot be modified`,
+      );
+    }
   }
 
-  /** Draft and published are editable; archived is not. */
+  /** Alias used by authoring services — same draft-only rule. */
   assertEditable(status: ContentLifecycleStatus, label: string): void {
-    if (status === ContentLifecycleStatus.Archived) {
-      throw new ConflictException(`${label} is archived and cannot be modified`);
-    }
+    this.assertDraft(status, label);
   }
 
   assertCanPublish(status: ContentLifecycleStatus, label: string): void {

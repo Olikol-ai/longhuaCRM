@@ -5,6 +5,7 @@ import {
   BookOpen,
   Eye,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   Send,
@@ -252,10 +253,27 @@ export default function AssessmentExams() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="outline" size="sm" onClick={() => goDetail(exam.id)}>
-                      <Eye className="h-3.5 w-3.5 mr-1" />
-                      {exam.status === 'archived' ? 'Просмотр' : 'Открыть'}
-                    </Button>
+                    {exam.status === 'draft' ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => goDetail(exam.id)}
+                        data-testid={`exam-edit-${exam.id}`}
+                      >
+                        <Pencil className="h-3.5 w-3.5 mr-1" />
+                        Редактировать
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => goDetail(exam.id)}
+                        data-testid={`exam-view-${exam.id}`}
+                      >
+                        <Eye className="h-3.5 w-3.5 mr-1" />
+                        Просмотр
+                      </Button>
+                    )}
                     {exam.status === 'draft' && (
                       <Button
                         variant="outline"

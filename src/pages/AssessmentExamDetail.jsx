@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Archive, Eye, Loader2, Save, Send } from 'lucide-react';
 import { api } from '@/api';
+import ExamPartsEditor, {
+  buildPartsPayload,
+  partsFromExam,
+  validateExamParts,
+} from '@/components/assessment/ExamPartsEditor';
 import LifecycleBadge from '@/components/assessment/LifecycleBadge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -27,7 +32,12 @@ import {
 import { toast } from '@/components/ui/use-toast';
 import { createPageUrl } from '@/utils';
 import { useAssessmentExamDetail } from '@/hooks/useAssessmentExams';
-import { DEFAULT_EXAM_RULE, formatDateTime, QUESTION_TYPE_LABEL } from '@/lib/assessment-admin';
+import {
+  DEFAULT_EXAM_RULE,
+  formatDateTime,
+  QUESTION_TYPE_LABEL,
+  unwrapItems,
+} from '@/lib/assessment-admin';
 
 function ruleFromExam(exam) {
   const r = exam?.rule || {};
@@ -62,26 +72,87 @@ export default function AssessmentExamDetail() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [rule, setRule] = useState(DEFAULT_EXAM_RULE);
+  const [parts, setParts] = useState([]);
+  const [poolOptions, setPoolOptions] = useState({
+    test: [],
+    listening: [],
+    reading: [],
+  });
   const [saving, setSaving] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [deletePart, setDeletePart] = useState(null);
 
-  const readOnly = exam?.status === 'archived';
+  const isDraft = exam?.status === 'draft';
+  const readOnly = !isDraft;
 
   useEffect(() => {
     if (!exam) return;
     setName(exam.name || '');
     setDescription(exam.description || '');
     setRule(ruleFromExam(exam));
+    setParts(partsFromExam(exam));
   }, [exam]);
 
+  useEffect(() => {
+    if (!examId || !isDraft) return undefined;
+    let cancelled = false;
+    Promise.all([
+      api.assessment.listQuestions({ status: 'published', limit: 500 }),
+      api.assessment.listReadingTasks(),
+      api.assessment.listListeningTasks(),
+    ])
+      .then(([qs, reading, listening]) => {
+        if (cancelled) return;
+        const r = Array.isArray(reading) ? reading : unwrapItems(reading);
+        const l = Array.isArray(listening) ? listening : unwrapItems(listening);
+        setPoolOptions({
+          test: unwrapItems(qs).map((q) => ({
+            id: q.id,
+            label: `${QUESTION_TYPE_LABEL[q.type] || q.type}: ${q.stem}`,
+            typeHint: q.type,
+          })),
+          reading: r
+            .filter((t) => t.status === 'published')
+            .map((t) => ({ id: t.id, label: t.title })),
+          listening: l
+            .filter((t) => t.status === 'published')
+            .map((t) => ({ id: t.id, label: t.title })),
+        });
+      })
+      .catch(() => {
+        /* pool catalog optional for view */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [examId, isDraft]);
+
   const sections = useMemo(() => {
-    const parts = exam?.parts || [];
-    if (parts.length > 0) {
-      return [...parts]
+    if (parts.length > 0 && isDraft) {
+      return parts.map((part) => ({
+        section_key: part.localKey,
+        title: part.title || part.part_kind,
+        weight: null,
+        select_count: part.select_count,
+        pool_size: part.pool_ids.length,
+        questions: part.pool_ids.map((id) => {
+          const opt = (poolOptions[part.part_kind] || []).find((o) => o.id === id);
+          return {
+            id,
+            stem: opt?.label || id,
+            type: opt?.typeHint || part.part_kind,
+          };
+        }),
+      }));
+    }
+
+    const examParts = exam?.parts || [];
+    if (examParts.length > 0) {
+      return [...examParts]
         .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
         .map((part) => ({
-          section_key: part.part_kind,
+          section_key: part.id || part.part_kind,
           title: part.title || part.part_kind,
           weight: null,
           select_count: part.select_count,
@@ -98,16 +169,12 @@ export default function AssessmentExamDetail() {
         }));
     }
 
-    const titleByKey = new Map(
-      (exam?.sections || []).map((s) => [s.section_key, s.title || s.section_key]),
-    );
-
     if (preview?.sections?.length) {
       return preview.sections.map((s) => {
         const key = s.section_key || s.sectionKey;
         return {
           section_key: key,
-          title: titleByKey.get(key) || key,
+          title: s.title || key,
           weight: s.weight,
           select_count: s.select_count ?? s.selectCount,
           pool_size: s.pool_size ?? s.poolSize,
@@ -120,44 +187,41 @@ export default function AssessmentExamDetail() {
       });
     }
 
-    const examSections = exam?.sections || [];
-    const examQuestions = exam?.exam_questions || [];
-    return [...examSections]
-      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-      .map((s) => ({
-        section_key: s.section_key,
-        title: s.title || s.section_key,
-        weight: s.weight,
-        questions: examQuestions
-          .filter((q) => q.section_id === s.id)
-          .map((q) => ({
-            id: q.question_id || q.id,
-            stem: q.stem || q.question_id || 'Вопрос',
-            type: q.type,
-          })),
-      }));
-  }, [exam, preview]);
+    return [];
+  }, [exam, preview, parts, isDraft, poolOptions]);
 
   const totalQuestions = sections.reduce(
     (sum, s) => sum + (s.questions?.length || 0),
     0,
   );
 
+  const buildSaveBody = () => {
+    const body = {
+      name: name.trim(),
+      description: description.trim() || null,
+      rule: {
+        ...rule,
+        duration_minutes: Math.max(1, Number(rule.duration_minutes) || 60),
+        max_attempts: Math.max(1, Number(rule.max_attempts) || 1),
+        pass_score_percent: Number(rule.pass_score_percent) || 0,
+      },
+    };
+    if (isDraft) {
+      const partsError = validateExamParts(parts);
+      if (partsError) {
+        throw new Error(partsError);
+      }
+      body.parts = buildPartsPayload(parts);
+    }
+    return body;
+  };
+
   const handleSave = async () => {
     if (readOnly) return;
     setSaving(true);
     try {
-      await api.assessment.updateExam(examId, {
-        name: name.trim(),
-        description: description.trim() || null,
-        rule: {
-          ...rule,
-          duration_minutes: Math.max(1, Number(rule.duration_minutes) || 60),
-          max_attempts: Math.max(1, Number(rule.max_attempts) || 1),
-          pass_score_percent: Number(rule.pass_score_percent) || 0,
-        },
-      });
-      toast({ title: 'Экзамен сохранён' });
+      await api.assessment.updateExam(examId, buildSaveBody());
+      toast({ title: 'Черновик сохранён' });
       reload();
     } catch (err) {
       toast({
@@ -171,20 +235,10 @@ export default function AssessmentExamDetail() {
   };
 
   const handlePublish = async () => {
+    if (!isDraft) return;
     setSaving(true);
     try {
-      if (!readOnly) {
-        await api.assessment.updateExam(examId, {
-          name: name.trim(),
-          description: description.trim() || null,
-          rule: {
-            ...rule,
-            duration_minutes: Math.max(1, Number(rule.duration_minutes) || 60),
-            max_attempts: Math.max(1, Number(rule.max_attempts) || 1),
-            pass_score_percent: Number(rule.pass_score_percent) || 0,
-          },
-        });
-      }
+      await api.assessment.updateExam(examId, buildSaveBody());
       await api.assessment.publishExam(examId);
       toast({ title: 'Экзамен опубликован' });
       reload();
@@ -215,6 +269,12 @@ export default function AssessmentExamDetail() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const confirmDeletePart = () => {
+    if (!deletePart) return;
+    setParts((prev) => prev.filter((p) => p.localKey !== deletePart.localKey));
+    setDeletePart(null);
   };
 
   if (!examId) {
@@ -260,13 +320,17 @@ export default function AssessmentExamDetail() {
             ← Экзамены
           </Link>
           <div className="flex flex-wrap items-center gap-2 mt-1">
-            <h1 className="text-2xl font-bold text-foreground">
-              {exam.name}
-            </h1>
+            <h1 className="text-2xl font-bold text-foreground">{exam.name}</h1>
             <LifecycleBadge status={exam.status} />
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Вопросов: {totalQuestions} · Создан: {formatDateTime(exam.created_at)}
+            {isDraft
+              ? 'Черновик — можно менять блоки и настройки, затем опубликовать'
+              : exam.status === 'published'
+                ? 'Опубликован — содержимое зафиксировано и не редактируется'
+                : 'Архив — только просмотр'}
+            {' · '}
+            Создан: {formatDateTime(exam.created_at)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -274,27 +338,32 @@ export default function AssessmentExamDetail() {
             <Eye className="h-4 w-4 mr-1" />
             Предпросмотр
           </Button>
-          {exam.status !== 'archived' && (
+          {isDraft && (
             <>
-              <Button variant="outline" size="sm" disabled={saving} onClick={handleSave}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={saving}
+                onClick={handleSave}
+                data-testid="exam-save-draft"
+              >
                 {saving ? (
                   <Loader2 className="h-4 w-4 mr-1 animate-spin" />
                 ) : (
                   <Save className="h-4 w-4 mr-1" />
                 )}
-                Сохранить
+                Сохранить черновик
               </Button>
-              {exam.status === 'draft' && (
-                <Button
-                  className="bg-primary hover:bg-primary/90"
-                  size="sm"
-                  disabled={saving}
-                  onClick={handlePublish}
-                >
-                  <Send className="h-4 w-4 mr-1" />
-                  Опубликовать
-                </Button>
-              )}
+              <Button
+                className="bg-primary hover:bg-primary/90"
+                size="sm"
+                disabled={saving}
+                onClick={handlePublish}
+                data-testid="exam-publish"
+              >
+                <Send className="h-4 w-4 mr-1" />
+                Опубликовать
+              </Button>
             </>
           )}
           {exam.status !== 'archived' && (
@@ -319,6 +388,7 @@ export default function AssessmentExamDetail() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             disabled={readOnly}
+            data-testid="exam-detail-name"
           />
         </div>
         <div className="space-y-1.5">
@@ -336,9 +406,7 @@ export default function AssessmentExamDetail() {
       </Card>
 
       <Card className="p-4 sm:p-5 space-y-4">
-        <h2 className="font-semibold text-foreground">
-          Правило прохождения
-        </h2>
+        <h2 className="font-semibold text-foreground">Правило прохождения</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">
             <Label>Время (мин)</Label>
@@ -409,7 +477,10 @@ export default function AssessmentExamDetail() {
             ['show_result_after_submit', 'Показать результат после сдачи'],
             ['allow_retake', 'Разрешить пересдачу'],
           ].map(([key, label]) => (
-            <label key={key} className="flex items-center gap-2 text-foreground dark:text-slate-200">
+            <label
+              key={key}
+              className="flex items-center gap-2 text-foreground dark:text-slate-200"
+            >
               <input
                 type="checkbox"
                 className="accent-brand"
@@ -425,53 +496,67 @@ export default function AssessmentExamDetail() {
         </div>
       </Card>
 
-      <div className="space-y-3">
-        <h2 className="font-semibold text-foreground">
-          Блоки и вопросы ({totalQuestions})
-        </h2>
-        {sections.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-600 p-8 text-center text-sm text-muted-foreground">
-            Блоки ещё не загружены
-          </div>
-        ) : (
-          sections.map((section) => (
-            <Card key={section.section_key} className="p-4 sm:p-5 space-y-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="font-medium text-foreground">
-                  {section.title || section.section_key}
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  {section.questions?.length || 0} вопр.
-                  {section.weight != null ? ` · вес ${section.weight}%` : ''}
-                  {section.level_label || section.levelLabel
-                    ? ` · ${section.level_label || section.levelLabel}`
-                    : ''}
-                </p>
-              </div>
-              <ul className="space-y-2">
-                {(section.questions || []).map((q, idx) => (
-                  <li
-                    key={q.id || q.snapshot_id || idx}
-                    className="rounded-xl bg-muted/50 px-3 py-2 text-sm"
-                  >
-                    <span className="text-xs text-brand dark:text-brand mr-2">
-                      {idx + 1}.
-                    </span>
-                    <span className="text-foreground">
-                      {q.stem || 'Вопрос'}
-                    </span>
-                    {q.type ? (
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {QUESTION_TYPE_LABEL[q.type] || q.type}
+      {isDraft ? (
+        <Card className="p-4 sm:p-5 space-y-3">
+          <h2 className="font-semibold text-foreground">Блоки и задания</h2>
+          <p className="text-xs text-muted-foreground">
+            Добавляйте, удаляйте и меняйте порядок частей. Изменения сохраняются в БД
+            по кнопке «Сохранить черновик».
+          </p>
+          <ExamPartsEditor
+            parts={parts}
+            onChange={setParts}
+            poolOptions={poolOptions}
+            disabled={false}
+            onRequestDelete={(part) => setDeletePart(part)}
+          />
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          <h2 className="font-semibold text-foreground">
+            Блоки и вопросы ({totalQuestions})
+          </h2>
+          {sections.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-600 p-8 text-center text-sm text-muted-foreground">
+              Блоки ещё не загружены
+            </div>
+          ) : (
+            sections.map((section) => (
+              <Card key={section.section_key} className="p-4 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="font-medium text-foreground">
+                    {section.title || section.section_key}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {section.questions?.length || 0} вопр.
+                    {section.select_count != null
+                      ? ` · выбирается ${section.select_count}`
+                      : ''}
+                  </p>
+                </div>
+                <ul className="space-y-2">
+                  {(section.questions || []).map((q, idx) => (
+                    <li
+                      key={q.id || idx}
+                      className="rounded-xl bg-muted/50 px-3 py-2 text-sm"
+                    >
+                      <span className="text-xs text-brand dark:text-brand mr-2">
+                        {idx + 1}.
                       </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ))
-        )}
-      </div>
+                      <span className="text-foreground">{q.stem || 'Вопрос'}</span>
+                      {q.type ? (
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {QUESTION_TYPE_LABEL[q.type] || q.type}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ))
+          )}
+        </div>
+      )}
 
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
         <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
@@ -491,9 +576,11 @@ export default function AssessmentExamDetail() {
                 <p className="font-medium">
                   {section.title} ({section.questions?.length || 0})
                 </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Вес: {section.weight ?? '—'}%
-                </p>
+                {section.select_count != null ? (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Выбирается: {section.select_count}
+                  </p>
+                ) : null}
               </div>
             ))}
           </div>
@@ -505,18 +592,37 @@ export default function AssessmentExamDetail() {
         </DialogContent>
       </Dialog>
 
+      <AlertDialog
+        open={Boolean(deletePart)}
+        onOpenChange={(o) => !o && setDeletePart(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Удалить блок?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Часть «{deletePart?.title}» и её пул заданий будут убраны из черновика.
+              Сохраните черновик, чтобы зафиксировать изменение в базе.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Отмена</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDeletePart}>Удалить</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={confirmArchive} onOpenChange={setConfirmArchive}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Архивировать экзамен?</AlertDialogTitle>
             <AlertDialogDescription>
-              Новые попытки будут недоступны.
+              Новые попытки будут недоступны. История результатов сохранится.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Отмена</AlertDialogCancel>
             <AlertDialogAction disabled={saving} onClick={handleArchive}>
-              {saving ? "Архивирование…" : "Архивировать"}
+              {saving ? 'Архивирование…' : 'Архивировать'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

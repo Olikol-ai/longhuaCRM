@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { api } from '@/api';
+import ExamPartsEditor, {
+  buildPartsPayload,
+  createEmptyExamPart,
+  validateExamParts,
+} from '@/components/assessment/ExamPartsEditor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,30 +17,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
-  CONTENT_TASK_TYPE_LABEL,
   DEFAULT_EXAM_RULE,
   QUESTION_TYPE_LABEL,
   unwrapItems,
 } from '@/lib/assessment-admin';
 
-const PART_KINDS = [
-  { value: 'test', label: 'Тест' },
-  { value: 'listening', label: 'Аудирование' },
-  { value: 'reading', label: 'Чтение' },
-];
-
-function emptyPart(kind = 'test') {
-  return {
-    localKey: `part-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    part_kind: kind,
-    title: PART_KINDS.find((p) => p.value === kind)?.label || kind,
-    select_count: 1,
-    pool_ids: [],
-  };
-}
-
 /**
  * Create exam from generation rules (pools + select_count).
+ * Editing existing drafts happens on AssessmentExamDetail.
  */
 export default function ExamCreateDialog({
   open,
@@ -50,7 +39,7 @@ export default function ExamCreateDialog({
     String(DEFAULT_EXAM_RULE.pass_score_percent),
   );
   const [maxAttempts, setMaxAttempts] = useState(String(DEFAULT_EXAM_RULE.max_attempts));
-  const [parts, setParts] = useState([emptyPart('test')]);
+  const [parts, setParts] = useState([createEmptyExamPart('test')]);
   const [questions, setQuestions] = useState([]);
   const [readingTasks, setReadingTasks] = useState([]);
   const [listeningTasks, setListeningTasks] = useState([]);
@@ -63,7 +52,7 @@ export default function ExamCreateDialog({
     setName('');
     setDescription('');
     setError(null);
-    const seedPart = emptyPart('test');
+    const seedPart = createEmptyExamPart('test');
     if (prefillQuestionId) {
       seedPart.pool_ids = [prefillQuestionId];
       seedPart.select_count = 1;
@@ -94,48 +83,22 @@ export default function ExamCreateDialog({
       test: questions.map((q) => ({
         id: q.id,
         label: `${QUESTION_TYPE_LABEL[q.type] || q.type}: ${q.stem}`,
+        typeHint: q.type,
       })),
       listening: listeningTasks.map((t) => ({ id: t.id, label: t.title })),
       reading: readingTasks.map((t) => ({ id: t.id, label: t.title })),
     };
   }, [questions, readingTasks, listeningTasks]);
 
-  const updatePart = (localKey, patch) => {
-    setParts((prev) =>
-      prev.map((p) => (p.localKey === localKey ? { ...p, ...patch } : p)),
-    );
-  };
-
-  const togglePool = (localKey, id) => {
-    setParts((prev) =>
-      prev.map((p) => {
-        if (p.localKey !== localKey) return p;
-        const pool_ids = p.pool_ids.includes(id)
-          ? p.pool_ids.filter((x) => x !== id)
-          : [...p.pool_ids, id];
-        return { ...p, pool_ids };
-      }),
-    );
-  };
-
   const handleCreate = async () => {
     if (!name.trim()) {
       setError('Укажите название экзамена');
       return;
     }
-    if (parts.length === 0) {
-      setError('Добавьте хотя бы одну часть');
+    const partsError = validateExamParts(parts);
+    if (partsError) {
+      setError(partsError);
       return;
-    }
-    for (const part of parts) {
-      if (part.pool_ids.length < 1) {
-        setError(`Часть «${part.title}»: выберите элементы пула`);
-        return;
-      }
-      if (part.pool_ids.length < Number(part.select_count || 1)) {
-        setError(`Часть «${part.title}»: пул меньше числа выбираемых`);
-        return;
-      }
     }
     setSaving(true);
     setError(null);
@@ -143,16 +106,7 @@ export default function ExamCreateDialog({
       const created = await api.assessment.createExam({
         name: name.trim(),
         description: description.trim() || null,
-        parts: parts.map((part) => ({
-          part_kind: part.part_kind,
-          title: part.title,
-          select_count: Math.max(1, Number(part.select_count) || 1),
-          pool: part.pool_ids.map((id) => {
-            if (part.part_kind === 'test') return { question_id: id };
-            if (part.part_kind === 'reading') return { reading_task_id: id };
-            return { listening_task_id: id };
-          }),
-        })),
+        parts: buildPartsPayload(parts),
         rule: {
           ...DEFAULT_EXAM_RULE,
           duration_minutes: Math.max(1, Number(duration) || 60),
@@ -185,6 +139,7 @@ export default function ExamCreateDialog({
           <div className="space-y-4 py-1">
             <p className="text-xs text-muted-foreground">
               При старте попытки из каждого пула случайно выбирается указанное число элементов.
+              Черновик можно будет редактировать до публикации.
             </p>
 
             <div className="space-y-1.5">
@@ -239,97 +194,11 @@ export default function ExamCreateDialog({
               </div>
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <Label>Части экзамена</Label>
-                <div className="flex flex-wrap gap-1">
-                  {PART_KINDS.map((kind) => (
-                    <Button
-                      key={kind.value}
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setParts((prev) => [...prev, emptyPart(kind.value)])}
-                    >
-                      + {kind.label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              {parts.map((part, index) => {
-                const options = poolOptions[part.part_kind] || [];
-                return (
-                  <div
-                    key={part.localKey}
-                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium">
-                        Часть {index + 1}:{' '}
-                        {CONTENT_TASK_TYPE_LABEL[part.part_kind] ||
-                          PART_KINDS.find((k) => k.value === part.part_kind)?.label}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={parts.length <= 1}
-                        onClick={() =>
-                          setParts((prev) => prev.filter((p) => p.localKey !== part.localKey))
-                        }
-                      >
-                        Удалить
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Заголовок</Label>
-                        <Input
-                          value={part.title}
-                          onChange={(e) => updatePart(part.localKey, { title: e.target.value })}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Сколько выбрать</Label>
-                        <Input
-                          type="number"
-                          min={1}
-                          value={part.select_count}
-                          onChange={(e) =>
-                            updatePart(part.localKey, { select_count: e.target.value })
-                          }
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Пул ({part.pool_ids.length})</Label>
-                      {options.length === 0 ? (
-                        <p className="text-xs text-amber-700 dark:text-amber-300">
-                          Нет опубликованных элементов этого типа
-                        </p>
-                      ) : (
-                        <ul className="max-h-32 overflow-y-auto space-y-1 rounded-md border p-2">
-                          {options.map((opt) => (
-                            <li key={opt.id}>
-                              <label className="flex items-start gap-2 text-sm cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  className="mt-1"
-                                  checked={part.pool_ids.includes(opt.id)}
-                                  onChange={() => togglePool(part.localKey, opt.id)}
-                                />
-                                <span className="line-clamp-2">{opt.label}</span>
-                              </label>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <ExamPartsEditor
+              parts={parts}
+              onChange={setParts}
+              poolOptions={poolOptions}
+            />
 
             {error && (
               <p className="text-sm text-rose-600 dark:text-rose-400" role="alert">

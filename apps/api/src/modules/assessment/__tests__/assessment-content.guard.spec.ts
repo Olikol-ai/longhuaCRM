@@ -5,16 +5,22 @@ import { ContentLifecycleStatus } from '../enums';
 describe('AssessmentContentGuard', () => {
   const guard = new AssessmentContentGuard();
 
-  it('allows editing draft and published content', () => {
+  it('allows editing draft only', () => {
     expect(() =>
       guard.assertEditable(ContentLifecycleStatus.Draft, 'Question'),
     ).not.toThrow();
     expect(() =>
-      guard.assertEditable(ContentLifecycleStatus.Published, 'Exam'),
+      guard.assertDraft(ContentLifecycleStatus.Draft, 'Exam'),
     ).not.toThrow();
+  });
+
+  it('blocks editing published content', () => {
+    expect(() =>
+      guard.assertEditable(ContentLifecycleStatus.Published, 'Exam'),
+    ).toThrow(ConflictException);
     expect(() =>
       guard.assertDraft(ContentLifecycleStatus.Published, 'Exam'),
-    ).not.toThrow();
+    ).toThrow(/published and cannot be modified/);
   });
 
   it('blocks editing archived content', () => {

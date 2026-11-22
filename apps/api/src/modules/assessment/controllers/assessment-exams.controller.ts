@@ -114,8 +114,11 @@ export class AssessmentExamsController {
 
   @Patch(':examId')
   @Roles('admin', 'teacher', 'tutor')
-  @ApiOperation({ summary: 'Update draft exam' })
+  @ApiOperation({
+    summary: 'Update draft exam (metadata, rules, and optional parts replacement)',
+  })
   @ApiResponse({ status: 200, description: 'Exam updated' })
+  @ApiResponse({ status: 409, description: 'Exam is published or archived' })
   update(
     @CurrentUser() user: JwtPayload,
     @Param('examId', ParseUUIDPipe) examId: string,
@@ -139,6 +142,16 @@ export class AssessmentExamsController {
               ? new Date(dto.available_to)
               : null,
         rule: dto.rule ? mapExamRuleDto(dto.rule) : undefined,
+        parts: dto.parts?.map((part) => ({
+          partKind: part.part_kind,
+          title: part.title ?? null,
+          selectCount: part.select_count,
+          pool: part.pool.map((item) => ({
+            questionId: item.question_id,
+            readingTaskId: item.reading_task_id,
+            listeningTaskId: item.listening_task_id,
+          })),
+        })),
       },
       user,
     );

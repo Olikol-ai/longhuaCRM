@@ -138,4 +138,38 @@ describe('Assessment authoring access', () => {
     );
     assert.match(authoring, /AUTHORING_ATOMIC_QUESTION_TYPES/);
   });
+
+  it('draft exams are editable with parts; published exams are locked in UI and API', () => {
+    const list = readFileSync(join(root, 'src/pages/AssessmentExams.jsx'), 'utf8');
+    const detail = readFileSync(join(root, 'src/pages/AssessmentExamDetail.jsx'), 'utf8');
+    const editor = readFileSync(
+      join(root, 'src/components/assessment/ExamPartsEditor.jsx'),
+      'utf8',
+    );
+    const guard = readFileSync(
+      join(root, 'apps/api/src/modules/assessment/services/assessment-content.guard.ts'),
+      'utf8',
+    );
+    const examService = readFileSync(
+      join(root, 'apps/api/src/modules/assessment/services/exam.service.ts'),
+      'utf8',
+    );
+    const updateDto = readFileSync(
+      join(root, 'apps/api/src/modules/assessment/dto/exams/update-exam.dto.ts'),
+      'utf8',
+    );
+
+    assert.match(list, /Редактировать/);
+    assert.match(list, /exam\.status === 'draft'/);
+    assert.match(detail, /ExamPartsEditor/);
+    assert.match(detail, /Сохранить черновик/);
+    assert.match(detail, /isDraft/);
+    assert.match(detail, /buildPartsPayload/);
+    assert.match(editor, /onRequestDelete/);
+    assert.match(editor, /movePart/);
+    assert.match(guard, /published and cannot be modified/);
+    assert.match(examService, /assertDraft\(exam\.status, 'Exam'\)/);
+    assert.match(examService, /replaceParts/);
+    assert.match(updateDto, /parts\?:/);
+  });
 });

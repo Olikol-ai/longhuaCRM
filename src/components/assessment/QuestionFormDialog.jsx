@@ -61,7 +61,10 @@ export default function QuestionFormDialog({
 
   const isArchived =
     (loadedStatus || question?.status) === 'archived';
-  const readOnly = editing && isArchived;
+  const lifecycleStatus = loadedStatus || question?.status;
+  // Published questions are immutable (domain lifecycle); only drafts are editable.
+  const readOnly =
+    editing && (isArchived || lifecycleStatus === 'published');
 
   useEffect(() => {
     if (!open) return undefined;
