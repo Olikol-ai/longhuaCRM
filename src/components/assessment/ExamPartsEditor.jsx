@@ -200,39 +200,56 @@ export default function ExamPartsEditor({
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Пул ({part.pool_ids.length})</Label>
-              {options.length === 0 ? (
-                <p className="text-xs text-amber-700 dark:text-amber-300">
-                  Нет опубликованных элементов этого типа
-                </p>
-              ) : (
-                <ul className="max-h-40 overflow-y-auto space-y-1 rounded-md border p-2">
-                  {options.map((opt) => (
-                    <li key={opt.id}>
-                      <label
-                        className={`flex items-start gap-2 text-sm ${
-                          disabled ? 'opacity-70' : 'cursor-pointer'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          className="mt-1"
-                          checked={part.pool_ids.includes(opt.id)}
-                          onChange={() => togglePool(part.localKey, opt.id)}
-                          disabled={disabled}
-                        />
-                        <span className="line-clamp-2">
-                          {opt.label}
-                          {opt.typeHint ? (
-                            <span className="ml-1 text-xs text-muted-foreground">
-                              ({QUESTION_TYPE_LABEL[opt.typeHint] || opt.typeHint})
-                            </span>
-                          ) : null}
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {(() => {
+                const optionIds = new Set(options.map((o) => o.id));
+                // Keep already-selected items visible even if catalog options are still
+                // loading or the item fell out of the published list.
+                const orphanSelected = part.pool_ids
+                  .filter((id) => !optionIds.has(id))
+                  .map((id) => ({ id, label: id, orphan: true }));
+                const rows = [...orphanSelected, ...options];
+                if (rows.length === 0) {
+                  return (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                      Нет опубликованных элементов этого типа
+                    </p>
+                  );
+                }
+                return (
+                  <ul className="max-h-40 overflow-y-auto space-y-1 rounded-md border p-2">
+                    {rows.map((opt) => (
+                      <li key={opt.id}>
+                        <label
+                          className={`flex items-start gap-2 text-sm ${
+                            disabled ? 'opacity-70' : 'cursor-pointer'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="mt-1"
+                            checked={part.pool_ids.includes(opt.id)}
+                            onChange={() => togglePool(part.localKey, opt.id)}
+                            disabled={disabled}
+                          />
+                          <span className="line-clamp-2">
+                            {opt.label}
+                            {opt.orphan ? (
+                              <span className="ml-1 text-xs text-amber-700 dark:text-amber-300">
+                                (уже в черновике)
+                              </span>
+                            ) : null}
+                            {opt.typeHint ? (
+                              <span className="ml-1 text-xs text-muted-foreground">
+                                ({QUESTION_TYPE_LABEL[opt.typeHint] || opt.typeHint})
+                              </span>
+                            ) : null}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()}
             </div>
           </div>
         );

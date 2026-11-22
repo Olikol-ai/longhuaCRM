@@ -161,12 +161,19 @@ describe('Assessment authoring access', () => {
 
     assert.match(list, /Редактировать/);
     assert.match(list, /exam\.status === 'draft'/);
+    assert.doesNotMatch(
+      list,
+      /exam\.status === 'archived' \? 'Просмотр' : 'Открыть'/,
+    );
     assert.match(detail, /ExamPartsEditor/);
     assert.match(detail, /Сохранить черновик/);
     assert.match(detail, /isDraft/);
+    assert.match(detail, /exam-draft-edit-mode/);
     assert.match(detail, /buildPartsPayload/);
+    assert.match(detail, /toRuleNumber/);
     assert.match(editor, /onRequestDelete/);
     assert.match(editor, /movePart/);
+    assert.match(editor, /уже в черновике/);
     assert.match(guard, /published and cannot be modified/);
     assert.match(examService, /assertDraft\(exam\.status, 'Exam'\)/);
     assert.match(examService, /replaceParts/);

@@ -18,12 +18,14 @@ import { PassingMode, RetakePolicy, ShowCorrectAnswers } from '../../enums';
 
 export class ExamRuleDto {
   @ApiProperty()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   duration_minutes!: number;
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   max_attempts?: number;
@@ -80,6 +82,7 @@ export class ExamRuleDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   pass_score_percent?: number;
 
@@ -117,6 +120,7 @@ export class ExamPartDto {
   title?: string;
 
   @ApiProperty()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   select_count!: number;

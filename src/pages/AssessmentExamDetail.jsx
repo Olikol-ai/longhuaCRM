@@ -39,11 +39,19 @@ import {
   unwrapItems,
 } from '@/lib/assessment-admin';
 
+function toRuleNumber(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function ruleFromExam(exam) {
   const r = exam?.rule || {};
   return {
-    duration_minutes: r.duration_minutes ?? DEFAULT_EXAM_RULE.duration_minutes,
-    max_attempts: r.max_attempts ?? DEFAULT_EXAM_RULE.max_attempts,
+    duration_minutes: toRuleNumber(
+      r.duration_minutes,
+      DEFAULT_EXAM_RULE.duration_minutes,
+    ),
+    max_attempts: toRuleNumber(r.max_attempts, DEFAULT_EXAM_RULE.max_attempts),
     allow_retake: Boolean(r.allow_retake),
     retake_policy: r.retake_policy || DEFAULT_EXAM_RULE.retake_policy,
     allow_review: Boolean(r.allow_review),
@@ -58,8 +66,11 @@ function ruleFromExam(exam) {
       r.randomize_questions ?? DEFAULT_EXAM_RULE.randomize_questions,
     randomize_answers: r.randomize_answers ?? DEFAULT_EXAM_RULE.randomize_answers,
     passing_mode: r.passing_mode || DEFAULT_EXAM_RULE.passing_mode,
-    pass_score_percent:
-      r.pass_score_percent ?? DEFAULT_EXAM_RULE.pass_score_percent,
+    // API serializes numeric(6,2) as string ("60.00") — coerce before edits/save.
+    pass_score_percent: toRuleNumber(
+      r.pass_score_percent,
+      DEFAULT_EXAM_RULE.pass_score_percent,
+    ),
     allow_navigation: r.allow_navigation ?? DEFAULT_EXAM_RULE.allow_navigation,
   };
 }
@@ -323,9 +334,12 @@ export default function AssessmentExamDetail() {
             <h1 className="text-2xl font-bold text-foreground">{exam.name}</h1>
             <LifecycleBadge status={exam.status} />
           </div>
-          <p className="text-sm text-muted-foreground mt-1">
+          <p
+            className="text-sm text-muted-foreground mt-1"
+            data-testid={isDraft ? 'exam-draft-edit-mode' : 'exam-readonly-mode'}
+          >
             {isDraft
-              ? 'Черновик — можно менять блоки и настройки, затем опубликовать'
+              ? 'Черновик — можно менять название, правила и блоки, затем опубликовать'
               : exam.status === 'published'
                 ? 'Опубликован — содержимое зафиксировано и не редактируется'
                 : 'Архив — только просмотр'}
