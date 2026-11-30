@@ -263,6 +263,16 @@ export default function AssessmentExams() {
                         <Pencil className="h-3.5 w-3.5 mr-1" />
                         Редактировать
                       </Button>
+                    ) : exam.status === 'published' ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => goDetail(exam.id)}
+                        data-testid={`exam-open-${exam.id}`}
+                      >
+                        <Pencil className="h-3.5 w-3.5 mr-1" />
+                        Открыть
+                      </Button>
                     ) : (
                       <Button
                         variant="outline"

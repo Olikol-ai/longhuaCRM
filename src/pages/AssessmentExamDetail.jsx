@@ -95,7 +95,10 @@ export default function AssessmentExamDetail() {
   const [deletePart, setDeletePart] = useState(null);
 
   const isDraft = exam?.status === 'draft';
+  const isPublished = exam?.status === 'published';
+  /** Structure/rules stay frozen when published; name + description stay editable. */
   const readOnly = !isDraft;
+  const canEditMeta = isDraft || isPublished;
 
   useEffect(() => {
     if (!exam) return;
@@ -245,6 +248,45 @@ export default function AssessmentExamDetail() {
     }
   };
 
+  const handleSavePublishedMeta = async () => {
+    if (!isPublished) return;
+    const nextName = name.trim();
+    if (!nextName) {
+      toast({
+        title: 'Укажите название',
+        description: 'Название экзамена не может быть пустым',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const nextDescription = description.trim() || null;
+    const previousDescription = (exam?.description || '').trim() || null;
+    const nameChanged = nextName !== (exam?.name || '').trim();
+    const descriptionChanged = nextDescription !== previousDescription;
+    if (!nameChanged && !descriptionChanged) {
+      toast({ title: 'Изменений нет' });
+      return;
+    }
+    setSaving(true);
+    try {
+      // Meta-only payload — published exams reject structure/rules/schedule fields.
+      await api.assessment.updateExam(examId, {
+        name: nextName,
+        description: nextDescription,
+      });
+      toast({ title: 'Изменения сохранены' });
+      reload();
+    } catch (err) {
+      toast({
+        title: 'Не удалось сохранить',
+        description: err?.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handlePublish = async () => {
     if (!isDraft) return;
     setSaving(true);
@@ -336,12 +378,18 @@ export default function AssessmentExamDetail() {
           </div>
           <p
             className="text-sm text-muted-foreground mt-1"
-            data-testid={isDraft ? 'exam-draft-edit-mode' : 'exam-readonly-mode'}
+            data-testid={
+              isDraft
+                ? 'exam-draft-edit-mode'
+                : isPublished
+                  ? 'exam-published-meta-edit-mode'
+                  : 'exam-readonly-mode'
+            }
           >
             {isDraft
               ? 'Черновик — можно менять название, правила и блоки, затем опубликовать'
-              : exam.status === 'published'
-                ? 'Опубликован — содержимое зафиксировано и не редактируется'
+              : isPublished
+                ? 'Опубликован — можно изменить название и описание; содержимое, блоки и правила зафиксированы'
                 : 'Архив — только просмотр'}
             {' · '}
             Создан: {formatDateTime(exam.created_at)}
@@ -352,6 +400,22 @@ export default function AssessmentExamDetail() {
             <Eye className="h-4 w-4 mr-1" />
             Предпросмотр
           </Button>
+          {isPublished && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={saving || !name.trim()}
+              onClick={handleSavePublishedMeta}
+              data-testid="exam-save-published-meta"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4 mr-1" />
+              )}
+              Сохранить изменения
+            </Button>
+          )}
           {isDraft && (
             <>
               <Button
@@ -401,7 +465,7 @@ export default function AssessmentExamDetail() {
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            disabled={readOnly}
+            disabled={!canEditMeta}
             data-testid="exam-detail-name"
           />
         </div>
@@ -410,12 +474,18 @@ export default function AssessmentExamDetail() {
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            disabled={readOnly}
+            disabled={!canEditMeta}
             rows={4}
             placeholder="Текст, который увидит ученик перед стартом"
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y min-h-[5rem] disabled:opacity-60"
             data-testid="exam-detail-description"
           />
+          {isPublished && (
+            <p className="text-xs text-muted-foreground">
+              Название и описание можно менять без снятия с публикации. Вопросы, блоки и
+              правила остаются без изменений.
+            </p>
+          )}
         </div>
       </Card>
 

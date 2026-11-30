@@ -12,12 +12,19 @@ import {
 import { ExamPartDto, ExamRuleDto } from './create-exam.dto';
 
 export class UpdateExamDto {
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      'Exam display title. Allowed on draft exams and on published exams together with description.',
+  })
   @IsOptional()
   @IsString()
   name?: string;
 
-  @ApiPropertyOptional({ nullable: true })
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'Learner-facing exam description. Allowed on draft exams and on published exams together with name.',
+  })
   @IsOptional()
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsString()

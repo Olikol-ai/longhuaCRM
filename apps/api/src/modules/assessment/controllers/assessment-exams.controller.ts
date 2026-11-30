@@ -116,10 +116,15 @@ export class AssessmentExamsController {
   @Patch(':examId')
   @Roles('admin', 'teacher', 'tutor')
   @ApiOperation({
-    summary: 'Update draft exam (metadata, rules, and optional parts replacement)',
+    summary:
+      'Update draft exam (metadata, rules, parts) or published exam meta (name and/or description only)',
   })
   @ApiResponse({ status: 200, description: 'Exam updated' })
-  @ApiResponse({ status: 409, description: 'Exam is published or archived' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Exam is archived, or published exam received structural/rule/schedule changes',
+  })
   update(
     @CurrentUser() user: JwtPayload,
     @Param('examId', ParseUUIDPipe) examId: string,

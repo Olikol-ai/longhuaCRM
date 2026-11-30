@@ -228,13 +228,20 @@ export class ExamService {
   ): Promise<AssessmentExamEntity> {
     await this.access.assertCanManageExam(actor, id);
     const exam = this.guard.requireFound(await this.exams.findById(id), 'Exam');
+
+    // Published exams stay structurally frozen, but owners/admins may update
+    // display name and learner-facing description without unpublishing.
+    if (exam.status === ContentLifecycleStatus.Published) {
+      return this.updatePublishedExamMeta(id, exam, input, actor);
+    }
+
     this.guard.assertDraft(exam.status, 'Exam');
     const before = this.snapshot(
       this.guard.requireFound(await this.exams.findWithStructure(id), 'Exam'),
     );
 
     await this.exams.update(id, {
-      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
       ...(input.description !== undefined
         ? { description: normalizeExamDescription(input.description) }
         : {}),
@@ -268,6 +275,76 @@ export class ExamService {
       summary: input.parts
         ? `Updated exam «${updated.name}» structure (${input.parts.length} part(s))`
         : `Updated exam «${updated.name}»`,
+      oldVersion: before,
+      newVersion: this.snapshot(updated),
+    });
+    return updated;
+  }
+
+  /**
+   * Allow only `name` and/or `description` on published exams.
+   * Structure, rules, and schedule fields stay frozen (HTTP 409).
+   */
+  private async updatePublishedExamMeta(
+    id: string,
+    exam: AssessmentExamEntity,
+    input: UpdateExamInput,
+    actor: DomainAccessActor,
+  ): Promise<AssessmentExamEntity> {
+    const touchesLockedField =
+      input.availableFrom !== undefined ||
+      input.availableTo !== undefined ||
+      input.rule !== undefined ||
+      input.parts !== undefined;
+
+    if (touchesLockedField) {
+      throw new ConflictException('Exam is published and cannot be modified');
+    }
+    if (input.name === undefined && input.description === undefined) {
+      throw new BadRequestException(
+        'Only exam name and description can be changed while published',
+      );
+    }
+
+    const patch: { name?: string; description?: string | null } = {};
+
+    if (input.name !== undefined) {
+      const nextName = input.name.trim();
+      if (!nextName) {
+        throw new BadRequestException('Exam name must not be empty');
+      }
+      if (nextName !== exam.name) {
+        patch.name = nextName;
+      }
+    }
+
+    if (input.description !== undefined) {
+      const nextDescription = normalizeExamDescription(input.description);
+      const previousDescription = normalizeExamDescription(exam.description);
+      if (nextDescription !== previousDescription) {
+        patch.description = nextDescription;
+      }
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return this.guard.requireFound(await this.exams.findWithStructure(id), 'Exam');
+    }
+
+    const before = this.snapshot(
+      this.guard.requireFound(await this.exams.findWithStructure(id), 'Exam'),
+    );
+    await this.exams.update(id, patch);
+    const updated = this.guard.requireFound(await this.exams.findWithStructure(id), 'Exam');
+    const changedBits = [
+      patch.name !== undefined ? 'name' : null,
+      patch.description !== undefined ? 'description' : null,
+    ].filter(Boolean);
+    await this.journal.record({
+      actorUserId: actor.sub,
+      entityType: 'Exam',
+      entityId: id,
+      action: 'update',
+      summary: `Updated published exam meta (${changedBits.join(', ')}): «${updated.name}»`,
       oldVersion: before,
       newVersion: this.snapshot(updated),
     });

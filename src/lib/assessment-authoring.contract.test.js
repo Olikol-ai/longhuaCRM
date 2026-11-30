@@ -139,7 +139,7 @@ describe('Assessment authoring access', () => {
     assert.match(authoring, /AUTHORING_ATOMIC_QUESTION_TYPES/);
   });
 
-  it('draft exams are editable with parts; published exams are locked in UI and API', () => {
+  it('draft exams are editable with parts; published exams allow name and description meta edit', () => {
     const list = readFileSync(join(root, 'src/pages/AssessmentExams.jsx'), 'utf8');
     const detail = readFileSync(join(root, 'src/pages/AssessmentExamDetail.jsx'), 'utf8');
     const editor = readFileSync(
@@ -161,16 +161,24 @@ describe('Assessment authoring access', () => {
 
     assert.match(list, /Редактировать/);
     assert.match(list, /exam\.status === 'draft'/);
-    assert.doesNotMatch(
-      list,
-      /exam\.status === 'archived' \? 'Просмотр' : 'Открыть'/,
-    );
+    assert.match(list, /exam\.status === 'published'/);
+    assert.match(list, /Открыть/);
+    assert.match(list, /exam-open-/);
     assert.match(detail, /ExamPartsEditor/);
     assert.match(detail, /Сохранить черновик/);
+    assert.match(detail, /Сохранить изменения/);
+    assert.match(detail, /exam-save-published-meta/);
+    assert.match(detail, /exam-published-meta-edit-mode/);
     assert.match(detail, /isDraft/);
+    assert.match(detail, /isPublished/);
+    assert.match(detail, /canEditMeta/);
     assert.match(detail, /exam-draft-edit-mode/);
     assert.match(detail, /buildPartsPayload/);
     assert.match(detail, /toRuleNumber/);
+    assert.match(
+      detail,
+      /updateExam\(examId, \{\s*name: nextName,\s*description: nextDescription,\s*\}\)/,
+    );
     assert.match(editor, /onRequestDelete/);
     assert.match(editor, /movePart/);
     assert.match(editor, /уже в черновике/);
@@ -182,7 +190,13 @@ describe('Assessment authoring access', () => {
     );
     assert.match(guard, /published and cannot be modified/);
     assert.match(examService, /assertDraft\(exam\.status, 'Exam'\)/);
+    assert.match(examService, /updatePublishedExamMeta/);
+    assert.match(
+      examService,
+      /Only exam name and description can be changed while published/,
+    );
     assert.match(examService, /replaceParts/);
     assert.match(updateDto, /parts\?:/);
+    assert.match(updateDto, /Learner-facing exam description/);
   });
 });
