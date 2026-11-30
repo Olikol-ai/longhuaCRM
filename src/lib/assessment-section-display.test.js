@@ -52,4 +52,41 @@ describe('learner section display helpers', () => {
     assert.equal(sections[0].title, null);
     assert.equal(sections[0].description, null);
   });
+
+  it('keeps three exam blocks as separate sections with own titles (no join)', () => {
+    const flat = flattenAttemptQuestions({
+      sections: [
+        {
+          section_key: 'part:1',
+          title: 'Грамматика',
+          description: 'Выберите правильный вариант ответа.',
+          questions: [{ snapshot_id: 'q1' }, { snapshot_id: 'q2' }],
+        },
+        {
+          section_key: 'part:2',
+          title: 'Лексика',
+          description: 'Проверьте знание слов.',
+          questions: [{ snapshot_id: 'q3' }],
+        },
+        {
+          section_key: 'part:3',
+          title: 'Аудирование',
+          description: 'Прослушайте аудиозапись и ответьте на вопрос.',
+          questions: [{ snapshot_id: 'q4' }, { snapshot_id: 'q5' }],
+        },
+      ],
+    });
+    const sections = groupQuestionsBySection(flat);
+    assert.equal(sections.length, 3);
+    assert.equal(sections[0].title, 'Грамматика');
+    assert.equal(sections[1].title, 'Лексика');
+    assert.equal(sections[2].title, 'Аудирование');
+    assert.equal(sections[0].questions.length, 2);
+    assert.equal(sections[1].questions.length, 1);
+    assert.equal(sections[2].questions.length, 2);
+    // Regression: never present a joined mega-title to the learner UI.
+    const joined = sections.map((s) => s.title).join(' · ');
+    assert.notEqual(sections[0].title, joined);
+    assert.ok(!sections[0].title.includes('·'));
+  });
 });

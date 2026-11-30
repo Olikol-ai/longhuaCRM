@@ -40,7 +40,15 @@ import {
 } from '../repositories';
 import { AssessmentContentGuard } from './assessment-content.guard';
 import { AssessmentParticipantResolver } from './assessment-participant-resolver.service';
+import {
+  PART_KIND_LABEL,
+  buildSourceQuestionToPartIdMap,
+  examPartSectionKey,
+  resolveLearnerSectionKey,
+} from './learner-section-keys';
 import { ResultService } from './result.service';
+
+export { examPartSectionKey } from './learner-section-keys';
 
 export type StartAttemptInput = {
   examId: string;
@@ -147,17 +155,6 @@ export type AttemptStateSection = {
   }>;
 };
 
-/** Stable learner section key for an exam generation part (block). */
-export function examPartSectionKey(partId: string): string {
-  return `part:${partId}`;
-}
-
-const PART_KIND_LABEL: Record<string, string> = {
-  test: 'Тест',
-  listening: 'Аудирование',
-  reading: 'Чтение',
-};
-
 export type AttemptState = {
   id: string;
   examId: string;
@@ -238,24 +235,32 @@ export class AttemptService {
     const answerByQ = new Map(attemptAnswers.map((a) => [a.questionSnapshotId, a]));
 
     const sectionMeta = this.buildSectionMeta(exam);
+    const sourceToPartId = buildSourceQuestionToPartIdMap(exam.parts ?? []);
     const sectionBuckets = new Map<string, AttemptStateSection>();
 
     for (const qSnap of qSnaps) {
-      const meta = sectionMeta.get(qSnap.sectionKey) ?? {
-        title: qSnap.sectionKey,
+      // Remap legacy kind keys (test/reading/listening) to part:{id} via pool membership
+      // so multi-block exams do not collapse into one joined title.
+      const sectionKey = resolveLearnerSectionKey(
+        qSnap.sectionKey,
+        qSnap.sourceQuestionId,
+        sourceToPartId,
+      );
+      const meta = sectionMeta.get(sectionKey) ?? {
+        title: sectionKey,
         description: null as string | null,
         weight: '0',
       };
-      let section = sectionBuckets.get(qSnap.sectionKey);
+      let section = sectionBuckets.get(sectionKey);
       if (!section) {
         section = {
-          sectionKey: qSnap.sectionKey,
+          sectionKey,
           title: meta.title,
           description: meta.description,
           weight: meta.weight,
           questions: [],
         };
-        sectionBuckets.set(qSnap.sectionKey, section);
+        sectionBuckets.set(sectionKey, section);
       }
 
       const answerSnaps = await this.attempts.findAnswerSnapshotsByQuestionSnapshotId(qSnap.id);
@@ -1115,8 +1120,8 @@ export class AttemptService {
       });
     }
 
-    // Legacy snapshots used partKind as sectionKey (all «test» parts merged).
-    // Prefer a single matching part's title; if several share the kind, join titles.
+    // Legacy fallback only when a snapshot could not be remapped to part:{id}.
+    // Never join multiple block titles — that produced the «title · title · …» bug.
     const byKind = new Map<string, typeof parts>();
     for (const part of parts) {
       const list = byKind.get(part.partKind) ?? [];
@@ -1136,11 +1141,8 @@ export class AttemptService {
           weight: '0',
         });
       } else {
-        const titles = kindParts
-          .map((p) => p.title?.trim())
-          .filter((t): t is string => Boolean(t));
         meta.set(kind, {
-          title: titles.length ? titles.join(' · ') : PART_KIND_LABEL[kind] || kind,
+          title: PART_KIND_LABEL[kind] || kind,
           description: null,
           weight: '0',
         });
