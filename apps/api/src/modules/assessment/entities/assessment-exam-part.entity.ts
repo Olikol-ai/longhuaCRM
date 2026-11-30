@@ -42,6 +42,10 @@ export class AssessmentExamPartEntity {
   @Column({ type: 'text', nullable: true })
   title: string | null;
 
+  /** Optional instruction shown once to the learner before this part's questions. */
+  @Column({ type: 'text', nullable: true })
+  description: string | null;
+
   @Column({ name: 'select_count', type: 'int', default: 1 })
   selectCount: number;
 

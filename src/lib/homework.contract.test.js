@@ -48,6 +48,11 @@ describe('Homework module architecture', () => {
     const list = readFileSync(join(root, 'src/pages/HomeworkList.jsx'), 'utf8');
     assert.match(viewer, /Домашние задания/);
     assert.match(viewer, /LearnerQuestionBlocks/);
+    assert.match(viewer, /homework-attempt-description/);
+    assert.match(
+      readFileSync(join(root, 'src/components/assessment/LearnerQuestionBlocks.jsx'), 'utf8'),
+      /LearnerSectionHeader/,
+    );
     assert.match(list, /Домашние задания/);
     assert.match(list, /Шаблоны/);
     assert.match(list, /На проверке/);

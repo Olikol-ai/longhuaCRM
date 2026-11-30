@@ -240,6 +240,14 @@ export default function HomeworkViewer() {
                 {attempt.owner_type === 'tutor' ? 'Репетитор' : 'Преподаватель'}: {attempt.owner_name}
               </p>
             )}
+            {attempt.description ? (
+              <p
+                className="learner-body mt-2 text-muted-foreground whitespace-pre-wrap"
+                data-testid="homework-attempt-description"
+              >
+                {attempt.description}
+              </p>
+            ) : null}
             {attempt.instructions && (
               <div className="learner-body mt-3 text-foreground rounded-xl bg-muted p-4">
                 {attempt.instructions}

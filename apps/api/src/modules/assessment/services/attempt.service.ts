@@ -116,6 +116,8 @@ export type ListAttemptsFilter = {
 export type AttemptStateSection = {
   sectionKey: string;
   title: string;
+  /** Block/part instruction — shown once before the section's questions. */
+  description: string | null;
   weight: string;
   questions: Array<{
     snapshotId: string;
@@ -143,6 +145,17 @@ export type AttemptStateSection = {
       audioDurationMs: number | null;
     };
   }>;
+};
+
+/** Stable learner section key for an exam generation part (block). */
+export function examPartSectionKey(partId: string): string {
+  return `part:${partId}`;
+}
+
+const PART_KIND_LABEL: Record<string, string> = {
+  test: 'Тест',
+  listening: 'Аудирование',
+  reading: 'Чтение',
 };
 
 export type AttemptState = {
@@ -224,17 +237,13 @@ export class AttemptService {
     const attemptAnswers = await this.attempts.findAttemptAnswersByAttemptId(attemptId);
     const answerByQ = new Map(attemptAnswers.map((a) => [a.questionSnapshotId, a]));
 
-    const sectionMeta = new Map(
-      (exam.sections ?? []).map((s) => [
-        s.sectionKey,
-        { title: s.title, weight: String(s.weight) },
-      ]),
-    );
+    const sectionMeta = this.buildSectionMeta(exam);
     const sectionBuckets = new Map<string, AttemptStateSection>();
 
     for (const qSnap of qSnaps) {
       const meta = sectionMeta.get(qSnap.sectionKey) ?? {
         title: qSnap.sectionKey,
+        description: null as string | null,
         weight: '0',
       };
       let section = sectionBuckets.get(qSnap.sectionKey);
@@ -242,6 +251,7 @@ export class AttemptService {
         section = {
           sectionKey: qSnap.sectionKey,
           title: meta.title,
+          description: meta.description,
           weight: meta.weight,
           questions: [],
         };
@@ -816,7 +826,8 @@ export class AttemptService {
       const count = Math.min(Math.max(part.selectCount, 1), pool.length);
       this.shuffleInPlace(pool);
       const selected = pool.slice(0, count);
-      const sectionKey = part.partKind;
+      // Unique per part so multiple «test» blocks keep separate titles/descriptions.
+      const sectionKey = examPartSectionKey(part.id);
 
       for (const item of selected) {
         if (part.partKind === 'test') {
@@ -1064,6 +1075,79 @@ export class AttemptService {
     if (vocabularyRows.length > 0) {
       await this.attempts.saveVocabularySnapshots(vocabularyRows);
     }
+  }
+
+  /**
+   * Resolve learner-facing section title/description from exam sections (legacy
+   * ExamBlock materialization) and/or generation parts (current authoring model).
+   */
+  private buildSectionMeta(
+    exam: AssessmentExamEntity,
+  ): Map<string, { title: string; description: string | null; weight: string }> {
+    const meta = new Map<
+      string,
+      { title: string; description: string | null; weight: string }
+    >();
+
+    for (const section of exam.sections ?? []) {
+      const raw = section.description?.trim() || null;
+      // Legacy materialization stored pool stats in description; hide that from learners.
+      const description =
+        raw && /^Пул:\s*\d+/i.test(raw) ? null : raw;
+      meta.set(section.sectionKey, {
+        title: section.title,
+        description,
+        weight: String(section.weight),
+      });
+    }
+
+    const parts = [...(exam.parts ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+    for (const part of parts) {
+      const title =
+        (part.title && part.title.trim()) ||
+        PART_KIND_LABEL[part.partKind] ||
+        part.partKind;
+      const description = part.description?.trim() ? part.description.trim() : null;
+      meta.set(examPartSectionKey(part.id), {
+        title,
+        description,
+        weight: '0',
+      });
+    }
+
+    // Legacy snapshots used partKind as sectionKey (all «test» parts merged).
+    // Prefer a single matching part's title; if several share the kind, join titles.
+    const byKind = new Map<string, typeof parts>();
+    for (const part of parts) {
+      const list = byKind.get(part.partKind) ?? [];
+      list.push(part);
+      byKind.set(part.partKind, list);
+    }
+    for (const [kind, kindParts] of byKind) {
+      if (meta.has(kind)) continue;
+      if (kindParts.length === 1) {
+        const only = kindParts[0];
+        meta.set(kind, {
+          title:
+            (only.title && only.title.trim()) ||
+            PART_KIND_LABEL[kind] ||
+            kind,
+          description: only.description?.trim() ? only.description.trim() : null,
+          weight: '0',
+        });
+      } else {
+        const titles = kindParts
+          .map((p) => p.title?.trim())
+          .filter((t): t is string => Boolean(t));
+        meta.set(kind, {
+          title: titles.length ? titles.join(' · ') : PART_KIND_LABEL[kind] || kind,
+          description: null,
+          weight: '0',
+        });
+      }
+    }
+
+    return meta;
   }
 
   private shuffleInPlace<T>(items: T[]): void {

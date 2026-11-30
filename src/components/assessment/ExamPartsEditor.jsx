@@ -14,6 +14,7 @@ export function createEmptyExamPart(kind = 'test') {
     localKey: `part-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     part_kind: kind,
     title: EXAM_PART_KINDS.find((p) => p.value === kind)?.label || kind,
+    description: '',
     select_count: 1,
     pool_ids: [],
   };
@@ -30,6 +31,7 @@ export function partsFromExam(exam) {
         part.title ||
         EXAM_PART_KINDS.find((k) => k.value === part.part_kind)?.label ||
         part.part_kind,
+      description: part.description || '',
       select_count: part.select_count ?? 1,
       pool_ids: (part.pool_items || [])
         .map((item) => item.question_id || item.reading_task_id || item.listening_task_id)
@@ -41,6 +43,7 @@ export function buildPartsPayload(parts) {
   return parts.map((part) => ({
     part_kind: part.part_kind,
     title: part.title,
+    description: String(part.description || '').trim() || null,
     select_count: Math.max(1, Number(part.select_count) || 1),
     pool: part.pool_ids.map((id) => {
       if (part.part_kind === 'test') return { question_id: id };
@@ -178,11 +181,12 @@ export default function ExamPartsEditor({
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <Label className="text-xs">Заголовок</Label>
+                <Label className="text-xs">Название блока</Label>
                 <Input
                   value={part.title}
                   onChange={(e) => updatePart(part.localKey, { title: e.target.value })}
                   disabled={disabled}
+                  data-testid={`exam-part-title-${index}`}
                 />
               </div>
               <div className="space-y-1">
@@ -197,6 +201,20 @@ export default function ExamPartsEditor({
                   disabled={disabled}
                 />
               </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Описание / инструкция для ученика</Label>
+              <textarea
+                value={part.description || ''}
+                onChange={(e) =>
+                  updatePart(part.localKey, { description: e.target.value })
+                }
+                disabled={disabled}
+                rows={2}
+                placeholder="Что нужно сделать в этом блоке (видно ученику один раз перед вопросами)"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y min-h-[3rem] disabled:opacity-60"
+                data-testid={`exam-part-description-${index}`}
+              />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Пул ({part.pool_ids.length})</Label>

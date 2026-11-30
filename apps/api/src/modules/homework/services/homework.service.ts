@@ -836,6 +836,10 @@ export class HomeworkService {
       }
     }
 
+    const sectionMetaByKey = await this.buildHomeworkSectionMetaByKey(
+      qSnaps.map((q) => q.sectionKey),
+    );
+
     return {
       id: attempt.id,
       assignment_id: attempt.assignmentId,
@@ -844,6 +848,7 @@ export class HomeworkService {
       started_at: attempt.startedAt,
       submitted_at: attempt.submittedAt,
       instructions: hw?.instructions ?? null,
+      description: hw?.description ?? null,
       title: hw?.title ?? null,
       owner_type: ownerInfo?.ownerType ?? null,
       owner_id: ownerInfo?.ownerId ?? null,
@@ -851,33 +856,41 @@ export class HomeworkService {
       owner_comment: assignment?.ownerComment ?? null,
       student_feedback: assignment?.ownerComment ?? result?.ownerComment ?? null,
       review_result: assignment?.reviewResult ?? null,
-      questions: qSnaps.map((question) => ({
-        id: question.id,
-        snapshot_id: question.id,
-        section_key: question.sectionKey,
-        type: question.type,
-        stem: question.stem,
-        points: Number(question.points),
-        explanation: showExpectedAnswers ? question.explanation : null,
-        passage_text: question.passageText,
-        task_instructions: question.taskInstructions,
-        vocabulary: mapVocabularyDto(question.vocabulary),
-        sort_order: question.sortOrder,
-        attachments: question.sourceQuestionId
-          ? attachmentsBySource.get(question.sourceQuestionId) ?? []
-          : [],
-        answers: (question.answerSnapshots ?? [])
-          .slice()
-          .sort((left, right) => left.sortOrder - right.sortOrder)
-          .map((answer) => ({
-            id: answer.id,
-            snapshot_id: answer.id,
-            text: answer.body,
-            body: answer.body,
-            sort_order: answer.sortOrder,
-            ...(showExpectedAnswers ? { is_correct: answer.isCorrect } : {}),
-          })),
-      })),
+      questions: qSnaps.map((question) => {
+        const sectionMeta = sectionMetaByKey.get(question.sectionKey) ?? {
+          title: null,
+          description: null,
+        };
+        return {
+          id: question.id,
+          snapshot_id: question.id,
+          section_key: question.sectionKey,
+          section_title: sectionMeta.title,
+          section_description: sectionMeta.description,
+          type: question.type,
+          stem: question.stem,
+          points: Number(question.points),
+          explanation: showExpectedAnswers ? question.explanation : null,
+          passage_text: question.passageText,
+          task_instructions: question.taskInstructions,
+          vocabulary: mapVocabularyDto(question.vocabulary),
+          sort_order: question.sortOrder,
+          attachments: question.sourceQuestionId
+            ? attachmentsBySource.get(question.sourceQuestionId) ?? []
+            : [],
+          answers: (question.answerSnapshots ?? [])
+            .slice()
+            .sort((left, right) => left.sortOrder - right.sortOrder)
+            .map((answer) => ({
+              id: answer.id,
+              snapshot_id: answer.id,
+              text: answer.body,
+              body: answer.body,
+              sort_order: answer.sortOrder,
+              ...(showExpectedAnswers ? { is_correct: answer.isCorrect } : {}),
+            })),
+        };
+      }),
       answers: answers.map((answer) => ({
         question_snapshot_id: answer.questionSnapshotId,
         attempt_answer_id: answer.id,
@@ -1303,7 +1316,8 @@ export class HomeworkService {
             points: Number(q.points),
             difficulty: 1,
             explanation: q.explanation ?? undefined,
-            section_key: 'reading',
+            // Unique per task so learner UI can show this task's title once.
+            section_key: `reading:${rt.id}`,
             passage_text: rt.textContent ?? undefined,
             task_instructions: rt.instructions ?? undefined,
             source_question_id: q.id,
@@ -1326,7 +1340,7 @@ export class HomeworkService {
             points: Number(q.points),
             difficulty: 1,
             explanation: q.explanation ?? undefined,
-            section_key: 'listening',
+            section_key: `listening:${lt.id}`,
             task_instructions: lt.instructions ?? undefined,
             source_question_id: q.id,
             answers: (q.answers ?? []).map((a) => ({
@@ -1430,6 +1444,52 @@ export class HomeworkService {
       return 'writing';
     }
     return 'test';
+  }
+
+  /**
+   * Resolve learner section titles for homework blocks.
+   * Keys like `reading:<taskId>` / `listening:<taskId>` map to task title;
+   * plain kind keys stay without a title (avoid empty chrome).
+   */
+  private async buildHomeworkSectionMetaByKey(
+    sectionKeys: string[],
+  ): Promise<Map<string, { title: string | null; description: string | null }>> {
+    const unique = [...new Set(sectionKeys.filter(Boolean))];
+    const meta = new Map<string, { title: string | null; description: string | null }>();
+    const readingIds: string[] = [];
+    const listeningIds: string[] = [];
+
+    for (const key of unique) {
+      const readingMatch = /^reading:([0-9a-f-]{36})$/i.exec(key);
+      const listeningMatch = /^listening:([0-9a-f-]{36})$/i.exec(key);
+      if (readingMatch) readingIds.push(readingMatch[1]);
+      else if (listeningMatch) listeningIds.push(listeningMatch[1]);
+      else meta.set(key, { title: null, description: null });
+    }
+
+    if (readingIds.length) {
+      const rows = await this.readingTasks.find({ where: { id: In(readingIds) } });
+      for (const row of rows) {
+        meta.set(`reading:${row.id}`, {
+          title: row.title?.trim() || null,
+          description: null,
+        });
+      }
+    }
+    if (listeningIds.length) {
+      const rows = await this.listeningTasks.find({ where: { id: In(listeningIds) } });
+      for (const row of rows) {
+        meta.set(`listening:${row.id}`, {
+          title: row.title?.trim() || null,
+          description: null,
+        });
+      }
+    }
+
+    for (const key of unique) {
+      if (!meta.has(key)) meta.set(key, { title: null, description: null });
+    }
+    return meta;
   }
 
   private async createSnapshots(attempt: HomeworkAttemptEntity, items: HomeworkItemEntity[]) {
@@ -2307,6 +2367,7 @@ export class HomeworkService {
       checked_at: assignment.checkedAt,
       checked_by_user_id: assignment.checkedByUserId,
       title: hw?.title ?? null,
+      description: hw?.description ?? null,
       instructions: hw?.instructions ?? null,
       activity_kind: hw?.activityKind ?? null,
       owner_type: ownerInfo?.ownerType ?? (hw ? this.ownerTypeForHomework(hw) : null),

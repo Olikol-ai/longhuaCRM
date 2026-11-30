@@ -174,6 +174,12 @@ describe('Assessment authoring access', () => {
     assert.match(editor, /onRequestDelete/);
     assert.match(editor, /movePart/);
     assert.match(editor, /уже в черновике/);
+    assert.match(editor, /exam-part-description/);
+    assert.match(editor, /description/);
+    assert.match(
+      readFileSync(join(root, 'src/components/assessment/LearnerSectionHeader.jsx'), 'utf8'),
+      /learner-section-header/,
+    );
     assert.match(guard, /published and cannot be modified/);
     assert.match(examService, /assertDraft\(exam\.status, 'Exam'\)/);
     assert.match(examService, /replaceParts/);

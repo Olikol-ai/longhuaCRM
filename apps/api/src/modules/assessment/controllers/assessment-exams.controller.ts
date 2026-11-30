@@ -70,6 +70,7 @@ export class AssessmentExamsController {
         parts: dto.parts?.map((part) => ({
           partKind: part.part_kind,
           title: part.title ?? null,
+          description: part.description ?? null,
           selectCount: part.select_count,
           pool: part.pool.map((item) => ({
             questionId: item.question_id,
@@ -145,6 +146,7 @@ export class AssessmentExamsController {
         parts: dto.parts?.map((part) => ({
           partKind: part.part_kind,
           title: part.title ?? null,
+          description: part.description ?? null,
           selectCount: part.select_count,
           pool: part.pool.map((item) => ({
             questionId: item.question_id,

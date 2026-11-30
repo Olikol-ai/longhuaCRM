@@ -119,6 +119,13 @@ export class ExamPartDto {
   @IsString()
   title?: string;
 
+  @ApiPropertyOptional({
+    description: 'Instruction shown once before this part’s questions for the learner',
+  })
+  @IsOptional()
+  @IsString()
+  description?: string;
+
   @ApiProperty()
   @Type(() => Number)
   @IsInt()

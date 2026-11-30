@@ -95,6 +95,7 @@ import { StudentLessonBalanceAdjustments1747200000000 } from './migrations/17472
 import { StudentBalanceLedger1747300000000 } from './migrations/1747300000000-StudentBalanceLedger';
 import { AssessmentResultFinalScore1747400000000 } from './migrations/1747400000000-AssessmentResultFinalScore';
 import { StudentIsArchived1747500000000 } from './migrations/1747500000000-StudentIsArchived';
+import { AssessmentExamPartDescription1747600000000 } from './migrations/1747600000000-AssessmentExamPartDescription';
 
 export default new DataSource({
   ...getDatabaseDataSourceOptions(),
@@ -193,6 +194,7 @@ export default new DataSource({
     StudentBalanceLedger1747300000000,
     AssessmentResultFinalScore1747400000000,
     StudentIsArchived1747500000000,
+    AssessmentExamPartDescription1747600000000,
   ],
   synchronize: false,
 });

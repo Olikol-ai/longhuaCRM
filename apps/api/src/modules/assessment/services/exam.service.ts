@@ -61,6 +61,7 @@ export type CreateExamInput = {
   parts?: Array<{
     partKind: 'test' | 'listening' | 'reading';
     title?: string | null;
+    description?: string | null;
     selectCount: number;
     pool: Array<{
       questionId?: string;
@@ -296,6 +297,7 @@ export class ExamService {
           sortOrder: index,
           partKind: part.partKind,
           title: part.title ?? null,
+          description: part.description?.trim() ? part.description.trim() : null,
           selectCount: part.selectCount,
         }),
       );
@@ -535,10 +537,11 @@ export class ExamService {
             }
           }
           return {
-            sectionKey: part.partKind,
+            sectionKey: `part:${part.id}`,
             title: part.title || part.partKind,
             weight: '0',
-            description: `Пул: ${part.poolItems?.length ?? 0}, выбирается: ${part.selectCount}`,
+            // Learner-facing instruction only — never invent pool-size chrome here.
+            description: part.description?.trim() ? part.description.trim() : null,
             durationMinutes: null,
             levelLabel: null,
             questions: poolQs,

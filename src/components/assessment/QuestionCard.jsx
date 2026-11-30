@@ -103,10 +103,6 @@ export default function QuestionCard({
         )}
       </div>
 
-      {question.section_title ? (
-        <p className="learner-meta text-muted-foreground">{question.section_title}</p>
-      ) : null}
-
       <p className="learner-stem text-foreground">
         {question.stem}
       </p>

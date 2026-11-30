@@ -47,15 +47,52 @@ export function flattenAttemptQuestions(state) {
   const sections = Array.isArray(state?.sections) ? state.sections : [];
   const questions = [];
   sections.forEach((section) => {
+    const sectionKey = section.section_key || section.sectionKey || null;
+    const sectionTitle = section.title || section.section_title || null;
+    const sectionDescription =
+      section.description || section.section_description || null;
     (section.questions || []).forEach((q) => {
       questions.push({
         ...q,
-        section_key: section.section_key,
-        section_title: section.title,
+        section_key: sectionKey,
+        section_title: sectionTitle,
+        section_description: sectionDescription,
       });
     });
   });
   return questions;
+}
+
+/**
+ * Group flattened learner questions into consecutive sections for block headers.
+ * Title/description are taken from the first question in each run.
+ */
+export function groupQuestionsBySection(questions = []) {
+  const list = Array.isArray(questions) ? questions : [];
+  const sections = [];
+  list.forEach((question, index) => {
+    const sectionKey =
+      question?.section_key || question?.sectionKey || `__idx_${index}`;
+    const last = sections[sections.length - 1];
+    if (last && last.sectionKey === sectionKey) {
+      last.questions.push(question);
+      return;
+    }
+    const title = String(
+      question?.section_title || question?.sectionTitle || '',
+    ).trim();
+    const description = String(
+      question?.section_description || question?.sectionDescription || '',
+    ).trim();
+    sections.push({
+      sectionKey,
+      title: title || null,
+      description: description || null,
+      startIndex: index,
+      questions: [question],
+    });
+  });
+  return sections;
 }
 
 export function isQuestionAnswered(localAnswer) {
