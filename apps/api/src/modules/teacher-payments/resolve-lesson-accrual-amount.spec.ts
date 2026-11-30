@@ -1,4 +1,5 @@
 import {
+  computeFreshLessonTeacherAmount,
   resolveLessonTeacherAmount,
   shouldPersistLessonTeacherAccrual,
 } from './resolve-lesson-accrual-amount';
@@ -54,13 +55,48 @@ describe('resolveLessonTeacherAmount', () => {
     ).toBe(15);
   });
 
-  it('uses fixed trial payout and ignores hourlyRate / zero accrual', () => {
+  it('pays trial lessons proportionally to hourlyRate × duration', () => {
     expect(
       resolveLessonTeacherAmount({
-        accruedAmount: 0,
+        accruedAmount: null,
+        lessonType: 'trial',
+        hourlyRate: 20,
+        durationMinutes: 30,
+      }),
+    ).toBe(10);
+    expect(
+      resolveLessonTeacherAmount({
+        accruedAmount: 10,
         lessonType: 'trial',
         hourlyRate: 20,
         durationMinutes: 60,
+      }),
+    ).toBe(20);
+    expect(
+      resolveLessonTeacherAmount({
+        accruedAmount: null,
+        lessonType: 'trial',
+        hourlyRate: 20,
+        durationMinutes: 45,
+      }),
+    ).toBe(15);
+  });
+
+  it('falls back to fixed trial payout when hourlyRate is unset', () => {
+    expect(
+      resolveLessonTeacherAmount({
+        accruedAmount: null,
+        lessonType: 'trial',
+        hourlyRate: 0,
+        durationMinutes: 60,
+      }),
+    ).toBe(TRIAL_LESSON_TEACHER_PAYMENT_BYN);
+    expect(
+      resolveLessonTeacherAmount({
+        accruedAmount: null,
+        lessonType: 'trial',
+        hourlyRate: null,
+        durationMinutes: 30,
       }),
     ).toBe(TRIAL_LESSON_TEACHER_PAYMENT_BYN);
   });
@@ -82,6 +118,16 @@ describe('resolveLessonTeacherAmount', () => {
         durationMinutes: 60,
       }),
     ).toBe(0);
+  });
+
+  it('rounds money to 2 decimals for odd durations', () => {
+    expect(
+      computeFreshLessonTeacherAmount({
+        lessonType: 'individual',
+        hourlyRate: 20,
+        durationMinutes: 40,
+      }),
+    ).toBe(13.33);
   });
 
   it('matches the September bug case: mix of zero accruals + current rate 20', () => {

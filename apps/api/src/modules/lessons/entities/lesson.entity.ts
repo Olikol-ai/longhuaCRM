@@ -47,7 +47,7 @@ export function isScheduleOccupyingLessonStatus(
 }
 
 export type LessonFormat = 'online' | 'offline';
-/** `trial` = пробное занятие (без ученика/группы, фикс. оплата преподавателю). */
+/** `trial` = пробное занятие (без ученика/группы; оплата преподавателю по ставке × длительность). */
 export type LessonType = 'individual' | 'group' | 'trial';
 export const LESSON_TYPES = ['individual', 'group', 'trial'] as const satisfies ReadonlyArray<LessonType>;
 

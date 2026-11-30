@@ -16,6 +16,7 @@ import { TeacherMonthlyPayoutEntity } from './entities/teacher-monthly-payout.en
 import { TeacherPaymentEntity } from './entities/teacher-payment.entity';
 import { UpdateTeacherPaymentDto } from './dto/update-teacher-payment.dto';
 import {
+  computeFreshLessonTeacherAmount,
   resolveLessonTeacherAmount,
   shouldPersistLessonTeacherAccrual,
 } from './resolve-lesson-accrual-amount';
@@ -407,8 +408,7 @@ export class TeacherPaymentsService {
       return null;
     }
 
-    const amount = resolveLessonTeacherAmount({
-      accruedAmount: null,
+    const amount = computeFreshLessonTeacherAmount({
       lessonType: lesson.lessonType,
       hourlyRate: resolvedTeacher.hourlyRate,
       durationMinutes: lesson.duration,
@@ -426,6 +426,107 @@ export class TeacherPaymentsService {
     }
 
     return this.repository.save(payload);
+  }
+
+  /**
+   * Block payroll-affecting edits of completed lessons once the month payout exists.
+   * Paid teacher_monthly_payouts.amount must not be rewritten by schedule edits.
+   */
+  async assertCanRecalculateLessonAccrual(lesson: {
+    teacherId: string | null | undefined;
+    date: string;
+  }): Promise<void> {
+    if (!lesson.teacherId) {
+      return;
+    }
+    const month = String(lesson.date || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      return;
+    }
+    const payout = await this.monthlyPayoutRepo.findOne({
+      where: { teacherId: lesson.teacherId, month },
+    });
+    if (payout?.status === 'paid') {
+      throw new ConflictException(
+        'Нельзя изменить продолжительность или тип завершённого занятия: за этот месяц уже создана выплата преподавателю',
+      );
+    }
+  }
+
+  /**
+   * Create or update the single teacher_payments row for a completed school lesson.
+   * Updates amount in place (unique lesson_id) — never inserts a second accrual.
+   */
+  async syncAccrualForCompletedLesson(
+    lesson: LessonEntity,
+    manager?: EntityManager,
+  ): Promise<TeacherPaymentEntity | null> {
+    if (lesson.status !== 'completed' || !lesson.teacherId) {
+      return null;
+    }
+    if (lesson.primaryTeacherStudentContactId) {
+      return null;
+    }
+
+    await this.assertCanRecalculateLessonAccrual(lesson);
+
+    const paymentRepo = manager
+      ? manager.getRepository(TeacherPaymentEntity)
+      : null;
+    const teacherRepo = manager
+      ? manager.getRepository(TeacherEntity)
+      : this.teacherRepo;
+
+    const resolvedTeacher = await teacherRepo.findOne({
+      where: { id: lesson.teacherId },
+    });
+    if (!resolvedTeacher) {
+      return null;
+    }
+
+    const amount = computeFreshLessonTeacherAmount({
+      lessonType: lesson.lessonType,
+      hourlyRate: resolvedTeacher.hourlyRate,
+      durationMinutes: lesson.duration,
+    });
+
+    const existing = paymentRepo
+      ? await paymentRepo.findOne({ where: { lessonId: lesson.id } })
+      : await this.repository.findByLessonId(lesson.id);
+
+    if (!existing) {
+      if (
+        !shouldPersistLessonTeacherAccrual({
+          lessonType: lesson.lessonType,
+          hourlyRate: resolvedTeacher.hourlyRate,
+        })
+      ) {
+        return null;
+      }
+      const payload = {
+        teacherId: lesson.teacherId,
+        lessonId: lesson.id,
+        amount,
+        status: 'pending' as const,
+      };
+      if (manager) {
+        return this.repository.saveWithManager(manager, payload);
+      }
+      return this.repository.save(payload);
+    }
+
+    const previousAmount = Math.round(Number(existing.amount) * 100) / 100;
+    const teacherChanged = existing.teacherId !== lesson.teacherId;
+    if (previousAmount === amount && !teacherChanged) {
+      return existing;
+    }
+
+    existing.amount = amount;
+    existing.teacherId = lesson.teacherId;
+    if (manager) {
+      return paymentRepo!.save(existing);
+    }
+    return this.repository.save(existing);
   }
 
   private assertMonthFormat(month: string): void {

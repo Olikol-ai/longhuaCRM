@@ -3,14 +3,35 @@ import {
   TRIAL_LESSON_TEACHER_PAYMENT_BYN,
 } from '../lessons/lesson-trial';
 
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function safeDurationMinutes(durationMinutes: number | null | undefined): number {
+  const duration = Number(durationMinutes ?? 60);
+  return Number.isFinite(duration) && duration > 0 ? duration : 60;
+}
+
+function amountFromHourlyRate(
+  hourlyRate: number | null | undefined,
+  durationMinutes: number,
+): number {
+  const rate = Number(hourlyRate ?? 0);
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 0;
+  return roundMoney(safeRate * (durationMinutes / 60));
+}
+
 /**
  * Resolve teacher pay for one completed lesson.
  *
- * Architecture (unchanged):
- * - Preferred SSOT = teacher_payments.amount captured at completion (positive snapshot).
- * - Trial lessons always use the fixed trial payout, never hourlyRate.
- * - Legacy / broken zero snapshots (rate was unset at completion) are treated like a
- *   missing accrual and fall back to current teachers.hourly_rate × duration hours.
+ * Architecture:
+ * - Preferred SSOT = teacher_payments.amount captured at completion (positive snapshot),
+ *   until an admin edits a completed lesson's duration/type/teacher and we sync the row.
+ * - Regular lessons: hourly_rate × duration_minutes / 60.
+ * - Trial lessons: same proportional formula when hourly_rate is set (so extending a
+ *   30‑minute trial to 60 minutes doubles pay). Fallback to the historic fixed
+ *   trial payout when the teacher rate is unset.
+ * - Legacy / broken zero snapshots fall back to the live proportional formula.
  */
 export function resolveLessonTeacherAmount(params: {
   accruedAmount: number | null | undefined;
@@ -18,16 +39,19 @@ export function resolveLessonTeacherAmount(params: {
   hourlyRate: number | null | undefined;
   durationMinutes: number | null | undefined;
 }): number {
-  const duration = Number(params.durationMinutes ?? 60);
-  const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 60;
+  const duration = safeDurationMinutes(params.durationMinutes);
 
   if (isTrialLessonType(params.lessonType)) {
+    const proportional = amountFromHourlyRate(params.hourlyRate, duration);
+    if (proportional > 0) {
+      return proportional;
+    }
     return TRIAL_LESSON_TEACHER_PAYMENT_BYN;
   }
 
   const accruedRaw = params.accruedAmount;
   if (accruedRaw != null && Number.isFinite(Number(accruedRaw))) {
-    const accrued = Math.round(Number(accruedRaw) * 100) / 100;
+    const accrued = roundMoney(Number(accruedRaw));
     // Positive historical snapshot wins (rate changes later must not rewrite history).
     if (accrued > 0) {
       return accrued;
@@ -35,10 +59,24 @@ export function resolveLessonTeacherAmount(params: {
     // accrued === 0 is a legacy gap from completing lessons while hourly_rate was 0/null.
   }
 
-  const hourlyRate = Number(params.hourlyRate ?? 0);
-  const safeRate = Number.isFinite(hourlyRate) && hourlyRate > 0 ? hourlyRate : 0;
-  const hours = safeDuration / 60;
-  return Math.round(safeRate * hours * 100) / 100;
+  return amountFromHourlyRate(params.hourlyRate, duration);
+}
+
+/**
+ * Fresh accrual for a completed lesson (ignores any stored snapshot).
+ * Used when creating or syncing teacher_payments after duration edits.
+ */
+export function computeFreshLessonTeacherAmount(params: {
+  lessonType: string | null | undefined;
+  hourlyRate: number | null | undefined;
+  durationMinutes: number | null | undefined;
+}): number {
+  return resolveLessonTeacherAmount({
+    accruedAmount: null,
+    lessonType: params.lessonType,
+    hourlyRate: params.hourlyRate,
+    durationMinutes: params.durationMinutes,
+  });
 }
 
 /**

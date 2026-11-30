@@ -1147,6 +1147,29 @@ export class LessonsService {
     const startTime = (payload.startTime as string | undefined) ?? before.startTime;
     const duration = (payload.duration as number | undefined) ?? before.duration ?? 60;
     const nextStatus = (payload.status as string | undefined) ?? before.status;
+    const nextLessonTypeForPay =
+      (payload.lessonType as LessonEntity['lessonType'] | undefined) ?? before.lessonType;
+    const payRelevantChanged =
+      duration !== (before.duration ?? 60) ||
+      nextLessonTypeForPay !== before.lessonType ||
+      teacherId !== before.teacherId;
+
+    // Recalculate teacher accrual when a completed school lesson's duration/type/teacher
+    // changes — but never rewrite months that already have a payout.
+    if (
+      before.status === 'completed' &&
+      payRelevantChanged &&
+      before.teacherId &&
+      !before.primaryTeacherStudentContactId
+    ) {
+      await this.teacherPaymentsService.assertCanRecalculateLessonAccrual(before);
+      if (teacherId && teacherId !== before.teacherId) {
+        await this.teacherPaymentsService.assertCanRecalculateLessonAccrual({
+          teacherId,
+          date,
+        });
+      }
+    }
 
     const timeRescheduled =
       date !== before.date ||
@@ -1314,6 +1337,15 @@ export class LessonsService {
     }
     if (!row) {
       throw new NotFoundException('Lesson not found');
+    }
+
+    if (
+      row.status === 'completed' &&
+      payRelevantChanged &&
+      row.teacherId &&
+      !row.primaryTeacherStudentContactId
+    ) {
+      await this.teacherPaymentsService.syncAccrualForCompletedLesson(row);
     }
 
     const nextPrimaryStudentId =
