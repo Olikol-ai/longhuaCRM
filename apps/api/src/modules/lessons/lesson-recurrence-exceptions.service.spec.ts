@@ -246,7 +246,13 @@ describe('LessonRecurrenceService.fillHorizon respects exceptions', () => {
       findOneOrFail: jest.fn(),
       update: jest.fn(),
     };
-    const seriesRepo = { find: jest.fn(), findOne: jest.fn(), save: jest.fn(), create: jest.fn(), delete: jest.fn() };
+    const seriesRepo = {
+      find: jest.fn(),
+      findOne: jest.fn(async () => series),
+      save: jest.fn(),
+      create: jest.fn(),
+      delete: jest.fn(),
+    };
     const lessonsService = {
       create: jest.fn(async (_actor: unknown, dto: { date: string }) => {
         createdDates.push(dto.date);
@@ -267,6 +273,7 @@ describe('LessonRecurrenceService.fillHorizon respects exceptions', () => {
       lessonsService as never,
       exceptions as never,
       { assertCanWriteLesson: jest.fn() } as never,
+      { syncLessonAvailabilityBooking: jest.fn(async () => undefined) } as never,
       { transaction: jest.fn(async (work: (manager: unknown) => Promise<unknown>) => work({})) } as never,
     );
 
@@ -359,7 +366,7 @@ describe('LessonRecurrenceService.fillHorizon respects exceptions', () => {
     };
     const seriesRepo = {
       find: jest.fn(),
-      findOne: jest.fn(),
+      findOne: jest.fn(async () => series),
       save: jest.fn(),
       create: jest.fn(),
       delete: jest.fn(),
@@ -378,6 +385,7 @@ describe('LessonRecurrenceService.fillHorizon respects exceptions', () => {
       lessonsService as never,
       exceptions as never,
       { assertCanWriteLesson: jest.fn() } as never,
+      { syncLessonAvailabilityBooking: jest.fn(async () => undefined) } as never,
       { transaction: jest.fn(async (work: (manager: unknown) => Promise<unknown>) => work({})) } as never,
     );
     jest.spyOn(svc as never, 'todayInMinsk' as never).mockReturnValue('2026-08-01' as never);

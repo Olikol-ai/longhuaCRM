@@ -163,6 +163,68 @@ describe('stale availability booking conflicts', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('ignores same-day stale booking at 17:00 when lesson already moved to 18:15', async () => {
+    const lesson = {
+      id: lessonThuId,
+      teacherId: teacherA,
+      date: '2026-12-09',
+      startTime: '18:15:00',
+      duration: 60,
+      status: 'planned',
+      lessonType: 'individual',
+      primaryStudent: { name: 'Юй Сунян' },
+    } as LessonEntity;
+
+    // Series fanout historically left the booking on the old slot.
+    const staleBooking = {
+      id: 'booking-stale-time',
+      teacherId: teacherA,
+      lessonId: lessonThuId,
+      date: '2026-12-09',
+      timeFrom: '17:00:00',
+      timeTo: '18:00:00',
+      status: 'active',
+    } as AvailabilityBookingEntity;
+
+    const { service } = buildService({
+      occupyingLessons: [lesson],
+      activeBookings: [staleBooking],
+    });
+
+    const check1630 = await service.checkAvailability(
+      { sub: 'admin', role: 'admin' } as never,
+      teacherA,
+      '2026-12-09',
+      '16:30',
+      60,
+    );
+    expect(check1630.status).toBe('free');
+    expect(check1630.occupied).toBe(false);
+    expect(check1630.conflict).toBeNull();
+    expect(String(check1630.conflict?.summary ?? '')).not.toMatch(/17:00/);
+
+    await expect(
+      service.assertNoScheduleConflicts(teacherA, '2026-12-09', '16:30', 60),
+    ).resolves.toBeUndefined();
+
+    const checkRealOverlap = await service.checkAvailability(
+      { sub: 'admin', role: 'admin' } as never,
+      teacherA,
+      '2026-12-09',
+      '18:00',
+      60,
+    );
+    expect(checkRealOverlap.status).toBe('busy');
+    expect(checkRealOverlap.conflict?.startTime).toBe('18:15');
+    expect(checkRealOverlap.conflict?.endTime).toBe('19:15');
+    expect(checkRealOverlap.conflict?.summary).toMatch(/18:15/);
+    expect(checkRealOverlap.conflict?.summary).not.toMatch(/17:00/);
+
+    await expect(
+      service.assertNoScheduleConflicts(teacherA, '2026-12-09', '18:15', 60),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('does not let teacher B booking block teacher A', async () => {
     const lessonB = {
       id: lessonThuId,

@@ -472,7 +472,9 @@ export class ScheduleService {
 
     // Bookings are a slot-lock mirror of occupying lessons. After the repository
     // requires lesson.date/teacher_id to match the booking, every hit has a
-    // same-day lesson — report that lesson, never a misleading "бронирование".
+    // same-day lesson. Lesson.startTime/duration are authoritative — never use
+    // stale booking.timeFrom/timeTo (e.g. series fanout left 17:00 while the
+    // lesson already moved to 18:15), or the UI reports a false 17:00 conflict.
     const bookings = await this.repository.findActiveBookingsByTeacherAndDate(
       teacherId,
       date,
@@ -481,17 +483,19 @@ export class ScheduleService {
       if (excludeLessonId && booking.lessonId === excludeLessonId) {
         continue;
       }
-      const bookingFrom = this.normalizeTime(booking.timeFrom);
-      const bookingTo = this.normalizeTime(booking.timeTo);
-      if (!this.rangesOverlap(timeFrom, timeTo, bookingFrom, bookingTo)) {
+      const linked = lessons.find((row) => row.id === booking.lessonId);
+      if (!linked) {
+        // Defensive: join filter should guarantee a same-day occupying lesson.
         continue;
       }
-      const linked = lessons.find((row) => row.id === booking.lessonId);
-      if (linked) {
-        return this.toConflictInfo(linked, bookingFrom, bookingTo);
+      // Already evaluated above via the lessons loop; booking times may be stale.
+      // Re-check with lesson times only so a stale booking cannot invent a conflict.
+      const lessonFrom = this.normalizeTime(linked.startTime);
+      const lessonTo = this.addMinutesToTime(lessonFrom, linked.duration || 60);
+      if (!this.rangesOverlap(timeFrom, timeTo, lessonFrom, lessonTo)) {
+        continue;
       }
-      // Defensive: same-day occupying lesson must exist after the join filter.
-      // Skip rather than invent a fake "booking" conflict.
+      return this.toConflictInfo(linked, lessonFrom, lessonTo);
     }
 
     return null;
@@ -621,14 +625,21 @@ export class ScheduleService {
       }
     }
 
+    // Bookings may lag after series time fanout. Only block when the linked
+    // occupying lesson itself overlaps — never on stale booking.timeFrom alone.
     const bookings = await this.repository.findActiveBookingsByTeacherAndDate(teacherId, date);
+    const lessonsById = new Map(lessons.map((row) => [row.id, row]));
     for (const booking of bookings) {
       if (excludeLessonId && booking.lessonId === excludeLessonId) {
         continue;
       }
-      const bookingFrom = this.normalizeTime(booking.timeFrom);
-      const bookingTo = this.normalizeTime(booking.timeTo);
-      if (this.rangesOverlap(timeFrom, timeTo, bookingFrom, bookingTo)) {
+      const linked = lessonsById.get(booking.lessonId);
+      if (!linked) {
+        continue;
+      }
+      const lessonFrom = this.normalizeTime(linked.startTime);
+      const lessonTo = this.addMinutesToTime(lessonFrom, linked.duration || 60);
+      if (this.rangesOverlap(timeFrom, timeTo, lessonFrom, lessonTo)) {
         throw new BadRequestException(CONFLICT_MESSAGE);
       }
     }

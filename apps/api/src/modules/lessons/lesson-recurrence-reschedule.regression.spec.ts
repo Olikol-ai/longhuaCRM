@@ -212,12 +212,17 @@ function buildRescheduleSvc(initial: {
     }),
   };
 
+  const scheduleService = {
+    syncLessonAvailabilityBooking: jest.fn(async () => undefined),
+  };
+
   const svc = new LessonRecurrenceService(
     seriesRepo as never,
     lessonRepo as never,
     lessonsService as never,
     exceptions as never,
     lessonAccess as never,
+    scheduleService as never,
     dataSource as never,
   );
 

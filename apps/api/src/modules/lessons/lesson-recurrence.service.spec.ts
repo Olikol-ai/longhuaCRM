@@ -131,18 +131,23 @@ describe('LessonRecurrenceService series fan-out', () => {
       ),
     };
 
+    const scheduleService = {
+      syncLessonAvailabilityBooking: jest.fn(async () => undefined),
+    };
+
     const svc = new LessonRecurrenceService(
       seriesRepo as never,
       lessonRepo as never,
       opts.lessonsService as never,
       exceptions as never,
       lessonAccess as never,
+      scheduleService as never,
       dataSource as never,
     );
 
     jest.spyOn(svc as never, 'fillHorizonCore' as never).mockResolvedValue(0 as never);
 
-    return { svc, lessonRepoUpdates, managerLessonRepo };
+    return { svc, lessonRepoUpdates, managerLessonRepo, scheduleService };
   }
 
   it('routes cancelled + applyScope via cancelWithScope', async () => {
@@ -194,6 +199,87 @@ describe('LessonRecurrenceService series fan-out', () => {
         expect.objectContaining({ id: 'lesson-1', patch: expect.objectContaining({ notes: 'hi' }) }),
         expect.objectContaining({ id: 'lesson-2', patch: expect.objectContaining({ notes: 'hi' }) }),
       ]),
+    );
+  });
+
+  it('fans out startTime and syncs availability bookings for each sibling', async () => {
+    const lessonsService = {
+      cancelWithScope: jest.fn(),
+      update: jest.fn(async (_a: unknown, id: string) => ({ id, status: 'planned' })),
+      findById: jest.fn(async () => ({ id: 'lesson-1', status: 'planned', startTime: '18:15' })),
+      assertOccurrenceRescheduleSlot: jest.fn(),
+    };
+    const lessonAccess = {
+      assertCanWriteLesson: jest.fn(async () => ({ startTime: '18:15' })),
+    };
+    const { svc, lessonRepoUpdates, scheduleService } = buildSvc({
+      lessonsService,
+      lessonAccess,
+      siblings: [
+        {
+          id: 'lesson-1',
+          status: 'planned',
+          recurrenceSeriesId: 'series-1',
+          date: '2026-12-09',
+          startTime: '17:00',
+          duration: 60,
+          teacherId: 'teacher-1',
+          tutorId: null,
+        },
+        {
+          id: 'lesson-2',
+          status: 'planned',
+          recurrenceSeriesId: 'series-1',
+          date: '2026-12-16',
+          startTime: '17:00',
+          duration: 60,
+          teacherId: 'teacher-1',
+          tutorId: null,
+        },
+      ],
+    });
+
+    await svc.applyLessonUpdateWithRecurrence(
+      { sub: 'u1', role: 'admin' } as never,
+      'lesson-1',
+      { startTime: '18:15' },
+      { applyScope: 'all' },
+    );
+
+    expect(lessonRepoUpdates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'lesson-1',
+          patch: expect.objectContaining({ startTime: '18:15' }),
+        }),
+        expect.objectContaining({
+          id: 'lesson-2',
+          patch: expect.objectContaining({ startTime: '18:15' }),
+        }),
+      ]),
+    );
+    expect(scheduleService.syncLessonAvailabilityBooking).toHaveBeenCalledTimes(2);
+    expect(scheduleService.syncLessonAvailabilityBooking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lessonId: 'lesson-1',
+        teacherId: 'teacher-1',
+        date: '2026-12-09',
+        startTime: '18:15',
+        duration: 60,
+        occupying: true,
+      }),
+      expect.anything(),
+    );
+    expect(scheduleService.syncLessonAvailabilityBooking).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lessonId: 'lesson-2',
+        teacherId: 'teacher-1',
+        date: '2026-12-16',
+        startTime: '18:15',
+        duration: 60,
+        occupying: true,
+      }),
+      expect.anything(),
     );
   });
 

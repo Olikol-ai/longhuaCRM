@@ -24,6 +24,8 @@ import {
 import { LessonsService } from './lessons.service';
 import { UpdateLessonDto } from './dto/update-lesson.dto';
 import { LessonRecurrenceExceptionsService } from './lesson-recurrence-exceptions.service';
+import { ScheduleService } from '../schedule/schedule.service';
+import { isScheduleOccupyingLessonStatus } from './entities/lesson.entity';
 
 /** How many weeks ahead to keep planned occurrences. */
 export const RECURRENCE_HORIZON_WEEKS = 12;
@@ -65,6 +67,7 @@ export class LessonRecurrenceService {
     private readonly lessonsService: LessonsService,
     private readonly exceptions: LessonRecurrenceExceptionsService,
     private readonly lessonAccess: LessonAccessService,
+    private readonly scheduleService: ScheduleService,
     @InjectDataSource()
     private readonly dataSource: DataSource,
   ) {}
@@ -538,8 +541,64 @@ export class LessonRecurrenceService {
     manager: EntityManager,
   ): Promise<void> {
     const lessonRepo = manager.getRepository(LessonEntity);
+    const touchesSlot =
+      fanoutPatch.startTime !== undefined ||
+      fanoutPatch.duration !== undefined ||
+      fanoutPatch.teacherId !== undefined ||
+      fanoutPatch.tutorId !== undefined ||
+      fanoutPatch.status !== undefined;
+
     for (const sibling of targets) {
       await lessonRepo.update(sibling.id, fanoutPatch as Partial<LessonEntity>);
+      if (!touchesSlot) {
+        continue;
+      }
+      const nextTeacherId =
+        fanoutPatch.teacherId !== undefined
+          ? fanoutPatch.teacherId ?? null
+          : sibling.teacherId;
+      const nextTutorId =
+        fanoutPatch.tutorId !== undefined
+          ? fanoutPatch.tutorId ?? null
+          : sibling.tutorId;
+      const nextStartTime =
+        fanoutPatch.startTime !== undefined
+          ? String(fanoutPatch.startTime)
+          : sibling.startTime;
+      const nextDuration =
+        fanoutPatch.duration !== undefined
+          ? Number(fanoutPatch.duration) || sibling.duration || 60
+          : sibling.duration || 60;
+      const nextStatus =
+        fanoutPatch.status !== undefined
+          ? String(fanoutPatch.status)
+          : sibling.status;
+      // School teachers use availability bookings; tutor-owned lessons do not.
+      if (nextTutorId && !nextTeacherId) {
+        await this.scheduleService.syncLessonAvailabilityBooking(
+          {
+            lessonId: sibling.id,
+            teacherId: null,
+            date: sibling.date,
+            startTime: nextStartTime,
+            duration: nextDuration,
+            occupying: false,
+          },
+          manager,
+        );
+        continue;
+      }
+      await this.scheduleService.syncLessonAvailabilityBooking(
+        {
+          lessonId: sibling.id,
+          teacherId: nextTeacherId,
+          date: sibling.date,
+          startTime: nextStartTime,
+          duration: nextDuration,
+          occupying: isScheduleOccupyingLessonStatus(nextStatus),
+        },
+        manager,
+      );
     }
   }
 
@@ -567,6 +626,31 @@ export class LessonRecurrenceService {
         reminder24hSent: false,
         reminder15mSent: false,
       });
+      if (series.tutorId && !series.teacherId) {
+        await this.scheduleService.syncLessonAvailabilityBooking(
+          {
+            lessonId: move.lessonId,
+            teacherId: null,
+            date: move.newDate,
+            startTime: series.startTime,
+            duration: series.duration,
+            occupying: false,
+          },
+          manager,
+        );
+      } else {
+        await this.scheduleService.syncLessonAvailabilityBooking(
+          {
+            lessonId: move.lessonId,
+            teacherId: series.teacherId,
+            date: move.newDate,
+            startTime: series.startTime,
+            duration: series.duration,
+            occupying: true,
+          },
+          manager,
+        );
+      }
     }
   }
 
