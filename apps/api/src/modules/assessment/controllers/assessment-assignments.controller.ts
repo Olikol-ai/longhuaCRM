@@ -23,6 +23,7 @@ import { RolesGuard } from '../../../common/guards/roles.guard';
 import { JwtPayload } from '../../auth/auth.service';
 import {
   CreateAssignmentDto,
+  GrantExtraAttemptDto,
   ListAssignmentsQueryDto,
   paginateArray,
 } from '../dto';
@@ -89,18 +90,35 @@ export class AssessmentAssignmentsController {
     return this.assignments.getForActor(assignmentId, user);
   }
 
+  @Get(':assignmentId/learner-quotas')
+  @Roles('admin', 'teacher', 'tutor')
+  @ApiOperation({
+    summary: 'Per-learner attempt quotas for an assignment',
+  })
+  @ApiResponse({ status: 200, description: 'Learner attempt quotas' })
+  listLearnerQuotas(
+    @CurrentUser() user: JwtPayload,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+  ) {
+    return this.assignments.listLearnerQuotas(assignmentId, user);
+  }
+
   @Post(':assignmentId/grant-extra-attempt')
   @Roles('admin', 'teacher', 'tutor')
   @ApiOperation({
     summary:
-      'Grant one extra independent attempt after the current quota is used',
+      'Grant one extra independent attempt to a specific learner after their quota is used',
   })
   @ApiResponse({ status: 200, description: 'Extra attempt granted or already available' })
   grantExtraAttempt(
     @CurrentUser() user: JwtPayload,
     @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Body() dto: GrantExtraAttemptDto,
   ) {
-    return this.assignments.grantExtraAttempt(assignmentId, user);
+    return this.assignments.grantExtraAttempt(assignmentId, user, {
+      userId: dto.user_id ?? null,
+      studentId: dto.student_id ?? null,
+    });
   }
 
   @Post(':assignmentId/cancel')

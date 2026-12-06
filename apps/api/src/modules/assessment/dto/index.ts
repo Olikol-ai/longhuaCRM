@@ -16,6 +16,7 @@ export {
 } from './blocks/exam-block.dto';
 
 export { CreateAssignmentDto } from './assignments/create-assignment.dto';
+export { GrantExtraAttemptDto } from './assignments/grant-extra-attempt.dto';
 export { ListAssignmentsQueryDto } from './assignments/list-assignments-query.dto';
 
 export { StartAttemptDto } from './attempts/start-attempt.dto';

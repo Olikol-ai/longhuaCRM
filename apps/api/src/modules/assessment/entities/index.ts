@@ -8,6 +8,7 @@ import { AssessmentRuleEntity } from './assessment-rule.entity';
 import { AssessmentSectionEntity } from './assessment-section.entity';
 import { AssessmentExamQuestionEntity } from './assessment-exam-question.entity';
 import { AssessmentExamAssignmentEntity } from './assessment-exam-assignment.entity';
+import { AssessmentAssignmentLearnerQuotaEntity } from './assessment-assignment-learner-quota.entity';
 import { AssessmentAttemptEntity } from './assessment-attempt.entity';
 import { AssessmentQuestionSnapshotEntity } from './assessment-question-snapshot.entity';
 import { AssessmentAnswerSnapshotEntity } from './assessment-answer-snapshot.entity';
@@ -54,6 +55,7 @@ export const ASSESSMENT_ENTITIES = [
   AssessmentSectionEntity,
   AssessmentExamQuestionEntity,
   AssessmentExamAssignmentEntity,
+  AssessmentAssignmentLearnerQuotaEntity,
   AssessmentAttemptEntity,
   AssessmentQuestionSnapshotEntity,
   AssessmentAnswerSnapshotEntity,
@@ -88,6 +90,7 @@ export {
   AssessmentSectionEntity,
   AssessmentExamQuestionEntity,
   AssessmentExamAssignmentEntity,
+  AssessmentAssignmentLearnerQuotaEntity,
   AssessmentAttemptEntity,
   AssessmentQuestionSnapshotEntity,
   AssessmentAnswerSnapshotEntity,

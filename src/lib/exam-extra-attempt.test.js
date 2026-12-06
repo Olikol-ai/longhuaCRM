@@ -36,14 +36,24 @@ test('after both attempts are used a granted extra unlocks one new start', () =>
   assert.equal(canStartAnotherAttempt(used, resolveAttemptAllowance(2, 1)), true);
 });
 
-test('teacher UI grants an extra attempt and students cannot call that endpoint', () => {
+test('teacher UI grants an extra attempt per student and students cannot call that endpoint', () => {
   const detail = readFileSync(
     join(root, 'src/pages/AssessmentAssignmentDetail.jsx'),
     'utf8',
   );
   const api = readFileSync(join(root, 'src/api/assessment.api.js'), 'utf8');
   const controller = readFileSync(
-    join(root, 'apps/api/src/modules/assessment/controllers/assessment-assignments.controller.ts'),
+    join(
+      root,
+      'apps/api/src/modules/assessment/controllers/assessment-assignments.controller.ts',
+    ),
+    'utf8',
+  );
+  const quotaService = readFileSync(
+    join(
+      root,
+      'apps/api/src/modules/assessment/services/assessment-attempt-quota.service.ts',
+    ),
     'utf8',
   );
   const card = readFileSync(
@@ -51,11 +61,21 @@ test('teacher UI grants an extra attempt and students cannot call that endpoint'
     'utf8',
   );
   assert.match(detail, /Выдать ещё одну попытку/);
-  assert.match(detail, /grant-extra-attempt/);
+  assert.match(detail, /grant-extra-attempt-/);
+  assert.match(detail, /student_id/);
+  assert.match(detail, /Другие ученики назначения не/);
   assert.match(api, /grant-extra-attempt/);
+  assert.match(api, /learner-quotas/);
   assert.match(controller, /@Roles\('admin', 'teacher', 'tutor'\)/);
   assert.match(controller, /grant-extra-attempt/);
-  assert.doesNotMatch(controller, /@Roles\([^)]*student[^)]*\)[\s\S]{0,80}grant-extra-attempt/);
+  assert.match(controller, /learner-quotas/);
+  assert.doesNotMatch(
+    controller,
+    /@Roles\([^)]*student[^)]*\)[\s\S]{0,120}grant-extra-attempt/,
+  );
+  assert.match(quotaService, /assessment_assignment_learner_quotas|LearnerQuota/);
+  assert.match(quotaService, /countUsedAttempts/);
+  assert.match(quotaService, /assignmentId, userId/);
   assert.match(card, /exam-start-another-button/);
   assert.match(card, /Пройти ещё раз/);
 });

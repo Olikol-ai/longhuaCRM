@@ -23,6 +23,12 @@ describe('AssignmentService', () => {
     findRuleByExamId: jest.fn(),
   } as unknown as jest.Mocked<AssessmentExamRepository>;
 
+  const attemptQuotas = {
+    grantExtraAttempt: jest.fn(),
+    listSnapshotsForAssignment: jest.fn(),
+    getSnapshotForLearner: jest.fn(),
+  };
+
   const service = new AssignmentService(
     assignments,
     exams,
@@ -30,9 +36,12 @@ describe('AssignmentService', () => {
     {
       assertCanCreateAssignment: jest.fn().mockResolvedValue(undefined),
       assertCanManageAssignment: jest.fn().mockResolvedValue(undefined),
-      assertCanReadAssignment: jest.fn(),
+      assertCanReadAssignment: jest.fn(async (_a, id) =>
+        assignments.findById(id),
+      ),
       filterReadableAssignments: jest.fn(async (_a, rows) => rows),
     } as never,
+    attemptQuotas as never,
   );
 
   beforeEach(() => {
@@ -61,63 +70,28 @@ describe('AssignmentService', () => {
     expect(assignments.update).not.toHaveBeenCalled();
   });
 
-  const teacher = { sub: 'teacher-1', role: 'teacher', email: 't@test.local' };
-
-  it('does not add an extra slot while a second attempt is still unused', async () => {
-    assignments.findById.mockResolvedValue({
-      id: 'asg-1',
-      examId: 'exam-1',
-      status: AssignmentStatus.Active,
-      extraAttempts: 0,
-    } as never);
-    exams.findRuleByExamId.mockResolvedValue({ maxAttempts: 2 } as never);
-    assignments.countAttemptsForAssignment.mockResolvedValue(1);
-
-    const result = await service.grantExtraAttempt('asg-1', teacher);
-
-    expect(result.granted).toBe(false);
-    expect(result.attemptsAllowed).toBe(2);
-    expect(assignments.update).not.toHaveBeenCalled();
-  });
-
-  it('grants one extra attempt after both allocated attempts are used', async () => {
-    assignments.findById.mockResolvedValue({
-      id: 'asg-1',
-      examId: 'exam-1',
-      status: AssignmentStatus.Active,
-      extraAttempts: 0,
-    } as never);
-    exams.findRuleByExamId.mockResolvedValue({ maxAttempts: 2 } as never);
-    assignments.countAttemptsForAssignment.mockResolvedValue(2);
-    assignments.update.mockResolvedValue({
-      id: 'asg-1',
-      examId: 'exam-1',
-      status: AssignmentStatus.Active,
+  it('delegates extra-attempt grants to the per-learner quota service', async () => {
+    attemptQuotas.grantExtraAttempt.mockResolvedValue({
+      granted: true,
+      attemptsUsed: 2,
+      attemptsAllowed: 3,
       extraAttempts: 1,
-    } as never);
+      userId: 'user-1',
+      studentId: 'stu-1',
+    });
 
-    const result = await service.grantExtraAttempt('asg-1', teacher);
+    const result = await service.grantExtraAttempt(
+      'asg-1',
+      { sub: 'teacher-1', role: 'teacher', email: 't@test.local' },
+      { studentId: 'stu-1' },
+    );
 
+    expect(attemptQuotas.grantExtraAttempt).toHaveBeenCalledWith(
+      'asg-1',
+      expect.objectContaining({ role: 'teacher' }),
+      { studentId: 'stu-1' },
+    );
     expect(result.granted).toBe(true);
-    expect(result.attemptsUsed).toBe(2);
-    expect(result.attemptsAllowed).toBe(3);
-    expect(assignments.update).toHaveBeenCalledWith('asg-1', { extraAttempts: 1 });
-  });
-
-  it('does not grant a second extra while the previous extra is unused', async () => {
-    assignments.findById.mockResolvedValue({
-      id: 'asg-1',
-      examId: 'exam-1',
-      status: AssignmentStatus.Active,
-      extraAttempts: 1,
-    } as never);
-    exams.findRuleByExamId.mockResolvedValue({ maxAttempts: 2 } as never);
-    assignments.countAttemptsForAssignment.mockResolvedValue(2);
-
-    const result = await service.grantExtraAttempt('asg-1', teacher);
-
-    expect(result.granted).toBe(false);
-    expect(result.attemptsAllowed).toBe(3);
-    expect(assignments.update).not.toHaveBeenCalled();
+    expect(result.userId).toBe('user-1');
   });
 });

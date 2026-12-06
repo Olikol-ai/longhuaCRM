@@ -8,6 +8,7 @@ import { QuestionAuthoringService } from './question-authoring.service';
 import { ExamBlockService } from './exam-block.service';
 import { ExamService } from './exam.service';
 import { AssignmentService } from './assignment.service';
+import { AssessmentAttemptQuotaService } from './assessment-attempt-quota.service';
 import { AttemptService } from './attempt.service';
 import { ResultService } from './result.service';
 import { AssessmentAssignmentNotifier } from './assessment-assignment-notifier.service';
@@ -31,6 +32,7 @@ export const ASSESSMENT_SERVICES = [
   ExamBlockService,
   ExamService,
   AssignmentService,
+  AssessmentAttemptQuotaService,
   AttemptService,
   ResultService,
   AdminAssessmentService,
@@ -53,6 +55,7 @@ export {
   ExamBlockService,
   ExamService,
   AssignmentService,
+  AssessmentAttemptQuotaService,
   AttemptService,
   ResultService,
   AssessmentAssignmentNotifier,

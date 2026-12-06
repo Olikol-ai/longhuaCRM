@@ -54,10 +54,17 @@ export function useStudentExamCards() {
             (!att.assignment_id && att.exam_id === assignment.exam_id),
         );
         const status = resolveExamCardStatus(examAttempts);
-        const attemptsAllowed = resolveAttemptAllowance(
-          exam?.rule?.max_attempts,
-          assignment.extra_attempts,
-        );
+        const attemptsAllowed =
+          assignment.learner_attempts_allowed != null
+            ? Number(assignment.learner_attempts_allowed)
+            : resolveAttemptAllowance(
+                exam?.rule?.max_attempts,
+                assignment.learner_extra_attempts ?? 0,
+              );
+        const attemptsUsed =
+          assignment.learner_attempts_used != null
+            ? Number(assignment.learner_attempts_used)
+            : examAttempts.length;
         const lastSubmitted = findLatestSubmittedAttempt(examAttempts);
         const result = lastSubmitted
           ? resultByAttemptId.get(lastSubmitted.id) || null
@@ -67,6 +74,7 @@ export function useStudentExamCards() {
           exam,
           status,
           attemptsAllowed,
+          attemptsUsed,
           canStartAnother: canStartAnotherAttempt(examAttempts, attemptsAllowed),
           liveAttempt: findLiveAttempt(examAttempts),
           lastSubmitted,

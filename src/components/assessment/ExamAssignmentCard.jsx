@@ -82,6 +82,19 @@ export default function ExamAssignmentCard({
                 {durationMinutes} минут
               </span>
             )}
+            {card.attemptsAllowed != null && (
+              <span data-testid="exam-attempts-counter">
+                Использовано {card.attemptsUsed ?? 0} из {card.attemptsAllowed}{' '}
+                попыт.
+                {card.canStartAnother
+                  ? ` · доступно ${Math.max(
+                      0,
+                      Number(card.attemptsAllowed) -
+                        Number(card.attemptsUsed ?? 0),
+                    )}`
+                  : ''}
+              </span>
+            )}
           </div>
         </div>
 

@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { AssessmentAccessService } from '../../../common/access/assessment-access.service';
 import { DomainAccessActor } from '../../../common/access/domain-access.types';
+import { normalizeRole } from '../../../common/constants/roles';
 import { AssessmentExamAssignmentEntity } from '../entities';
 import { AssignmentStatus, AssignmentTargetType, ContentLifecycleStatus } from '../enums';
 import {
@@ -8,6 +9,10 @@ import {
   AssessmentExamRepository,
 } from '../repositories';
 import { AssessmentContentGuard } from './assessment-content.guard';
+import {
+  AssessmentAttemptQuotaService,
+  LearnerAttemptQuotaSnapshot,
+} from './assessment-attempt-quota.service';
 
 export type CreateAssignmentInput = {
   examId: string;
@@ -28,6 +33,7 @@ export class AssignmentService {
     private readonly exams: AssessmentExamRepository,
     private readonly guard: AssessmentContentGuard,
     private readonly access: AssessmentAccessService,
+    private readonly attemptQuotas: AssessmentAttemptQuotaService,
   ) {}
 
   findById(id: string): Promise<AssessmentExamAssignmentEntity | null> {
@@ -37,8 +43,26 @@ export class AssignmentService {
   async getForActor(
     id: string,
     actor: DomainAccessActor,
-  ): Promise<AssessmentExamAssignmentEntity> {
-    return this.access.assertCanReadAssignment(actor, id);
+  ): Promise<
+    AssessmentExamAssignmentEntity & {
+      learnerExtraAttempts?: number;
+      learnerAttemptsUsed?: number;
+      learnerAttemptsAllowed?: number;
+    }
+  > {
+    const assignment = await this.access.assertCanReadAssignment(actor, id);
+    if (normalizeRole(actor.role) !== 'student') {
+      return assignment;
+    }
+    const snapshot = await this.attemptQuotas.getSnapshotForLearner(
+      assignment.id,
+      actor.sub,
+    );
+    return Object.assign(assignment, {
+      learnerExtraAttempts: snapshot.extraAttempts,
+      learnerAttemptsUsed: snapshot.attemptsUsed,
+      learnerAttemptsAllowed: snapshot.attemptsAllowed,
+    });
   }
 
   listByExam(examId: string): Promise<AssessmentExamAssignmentEntity[]> {
@@ -75,6 +99,21 @@ export class AssignmentService {
 
     if (actor) {
       rows = await this.access.filterReadableAssignments(actor, rows);
+    }
+    if (actor && normalizeRole(actor.role) === 'student') {
+      return Promise.all(
+        rows.map(async (row) => {
+          const snapshot = await this.attemptQuotas.getSnapshotForLearner(
+            row.id,
+            actor.sub,
+          );
+          return Object.assign(row, {
+            learnerExtraAttempts: snapshot.extraAttempts,
+            learnerAttemptsUsed: snapshot.attemptsUsed,
+            learnerAttemptsAllowed: snapshot.attemptsAllowed,
+          });
+        }),
+      );
     }
     return rows;
   }
@@ -154,61 +193,23 @@ export class AssignmentService {
   }
 
   /**
-   * Add one unused attempt slot on this assignment.
-   * If a slot is already unused, the call is a no-op so a double click
-   * does not create a second extra attempt.
-   * Prior attempts, answers and grades are not modified.
+   * Add one unused attempt slot for a specific learner inside this assignment.
+   * Double-click while a slot remains unused is a no-op.
    */
-  async grantExtraAttempt(
+  grantExtraAttempt(
     id: string,
     actor: DomainAccessActor,
-  ): Promise<{
-    granted: boolean;
-    attemptsUsed: number;
-    attemptsAllowed: number;
-    extraAttempts: number;
-    assignment: AssessmentExamAssignmentEntity;
-  }> {
+    input: { userId?: string | null; studentId?: string | null } = {},
+  ) {
+    return this.attemptQuotas.grantExtraAttempt(id, actor, input);
+  }
+
+  async listLearnerQuotas(
+    id: string,
+    actor: DomainAccessActor,
+  ): Promise<LearnerAttemptQuotaSnapshot[]> {
     await this.access.assertCanManageAssignment(actor, id);
-
-    const assignment = this.guard.requireFound(
-      await this.assignments.findById(id),
-      'Assignment',
-    );
-    if (
-      assignment.status === AssignmentStatus.Cancelled ||
-      assignment.status === AssignmentStatus.Completed
-    ) {
-      throw new ConflictException('Assignment is already terminal');
-    }
-
-    const rule = await this.exams.findRuleByExamId(assignment.examId);
-    const base = Math.max(1, Number(rule?.maxAttempts) || 1);
-    const extra = Math.max(0, Number(assignment.extraAttempts) || 0);
-    const used = await this.assignments.countAttemptsForAssignment(id);
-    const allowed = base + extra;
-
-    if (used < allowed) {
-      return {
-        granted: false,
-        attemptsUsed: used,
-        attemptsAllowed: allowed,
-        extraAttempts: extra,
-        assignment,
-      };
-    }
-
-    const updated = this.guard.requireFound(
-      await this.assignments.update(id, { extraAttempts: extra + 1 }),
-      'Assignment',
-    );
-    return {
-      granted: true,
-      attemptsUsed: used,
-      attemptsAllowed: allowed + 1,
-      extraAttempts: extra + 1,
-      assignment: updated,
-    };
+    return this.attemptQuotas.listSnapshotsForAssignment(id);
   }
 
   async activate(id: string): Promise<AssessmentExamAssignmentEntity> {

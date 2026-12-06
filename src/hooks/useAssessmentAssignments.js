@@ -93,6 +93,7 @@ export function useAssessmentAssignmentDetail(assignmentId) {
   const [assignment, setAssignment] = useState(null);
   const [exam, setExam] = useState(null);
   const [participants, setParticipants] = useState([]);
+  const [learnerQuotas, setLearnerQuotas] = useState([]);
   const [attempts, setAttempts] = useState([]);
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(Boolean(assignmentId));
@@ -117,9 +118,10 @@ export function useAssessmentAssignmentDetail(assignmentId) {
       const people = await resolveParticipants(detail, maps);
       setParticipants(people);
 
-      const [attemptsPayload, resultsPayload] = await Promise.all([
+      const [attemptsPayload, resultsPayload, quotasPayload] = await Promise.all([
         api.assessment.listAttempts({ exam_id: detail.exam_id, limit: 200 }),
         api.assessment.listResults({ exam_id: detail.exam_id, limit: 200 }),
+        api.assessment.listAssignmentLearnerQuotas(assignmentId).catch(() => []),
       ]);
 
       const allAttempts = unwrapItems(attemptsPayload).filter(
@@ -132,12 +134,14 @@ export function useAssessmentAssignmentDetail(assignmentId) {
         attemptIds.has(r.attempt_id),
       );
       setResults(linkedResults);
+      setLearnerQuotas(Array.isArray(quotasPayload) ? quotasPayload : unwrapItems(quotasPayload));
     } catch (err) {
       setError(err);
       setAssignment(null);
       setAttempts([]);
       setResults([]);
       setParticipants([]);
+      setLearnerQuotas([]);
     } finally {
       setLoading(false);
     }
@@ -151,6 +155,7 @@ export function useAssessmentAssignmentDetail(assignmentId) {
     assignment,
     exam,
     participants,
+    learnerQuotas,
     attempts,
     results,
     loading,

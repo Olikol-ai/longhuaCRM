@@ -59,6 +59,23 @@ describe('AttemptService', () => {
     filterReadableAttempts: jest.fn(async (_a, rows) => rows),
   };
 
+  const attemptQuotas = {
+    assertLearnerMayStart: jest.fn(async () => ({ priorCount: 0, allowed: 2 })),
+  };
+  const dataSource = {
+    transaction: jest.fn(async (work: (manager: unknown) => Promise<unknown>) =>
+      work({
+        getRepository: () => ({
+          create: (row: unknown) => row,
+          save: jest.fn(async (row: unknown) => ({
+            id: 'att-tx',
+            ...(row as object),
+          })),
+        }),
+      }),
+    ),
+  };
+
   const service = new AttemptService(
     attempts,
     exams,
@@ -68,6 +85,8 @@ describe('AttemptService', () => {
     new AssessmentContentGuard(),
     participants,
     access as never,
+    attemptQuotas as never,
+    dataSource as never,
     { findOne: jest.fn() } as never,
   );
 
@@ -111,12 +130,6 @@ describe('AttemptService', () => {
 
     attempts.countAttemptsForUserExamByStatus.mockResolvedValue(0);
     attempts.countAttemptsForUserExam.mockResolvedValue(0);
-    attempts.save.mockResolvedValue({
-      id: 'att-new',
-      examId,
-      userId,
-      status: AttemptStatus.Started,
-    } as never);
     attempts.countSnapshots.mockResolvedValue(0);
     questions.findByIdsWithAnswers.mockResolvedValue([
       {
@@ -138,7 +151,7 @@ describe('AttemptService', () => {
           {
             id: 'qs-1',
             sourceQuestionId: questionId,
-            attemptId: 'att-new',
+            attemptId: 'att-tx',
             sortOrder: 0,
           },
         ],
@@ -149,7 +162,7 @@ describe('AttemptService', () => {
         answerSnapshots: [],
       } as never);
     attempts.findById.mockResolvedValue({
-      id: 'att-new',
+      id: 'att-tx',
       examId,
       status: AttemptStatus.Started,
     } as never);
@@ -162,15 +175,9 @@ describe('AttemptService', () => {
     });
 
     expect(attempts.saveSnapshotsInBulk).toHaveBeenCalledTimes(2);
-    expect(attempts.countSnapshots).toHaveBeenCalledWith('att-new');
+    expect(attempts.countSnapshots).toHaveBeenCalledWith('att-tx');
 
     attempts.countSnapshots.mockResolvedValue(1);
-    attempts.save.mockResolvedValue({
-      id: 'att-dup',
-      examId,
-      userId,
-      status: AttemptStatus.Started,
-    } as never);
 
     await expect(
       service.start({
@@ -182,7 +189,7 @@ describe('AttemptService', () => {
     ).rejects.toThrow(/Snapshot already exists/);
   });
 
-  it('starts a new attempt when the first of two is already submitted', async () => {
+  it('starts a new attempt when the first of two is already submitted for that learner', async () => {
     exams.findWithStructure.mockResolvedValue({
       id: 'exam-1',
       status: ContentLifecycleStatus.Published,
@@ -200,23 +207,21 @@ describe('AttemptService', () => {
       id: 'asg-1',
       examId: 'exam-1',
       status: 'active',
-      extraAttempts: 0,
     } as never);
     attempts.countAttemptsForUserExamByStatus.mockResolvedValue(0);
-    attempts.countAttemptsForAssignment.mockResolvedValue(1);
-    attempts.save.mockResolvedValue({
-      id: 'att-2',
-      status: AttemptStatus.Started,
-      attemptNumber: 2,
-    } as never);
+    attemptQuotas.assertLearnerMayStart.mockResolvedValue({
+      priorCount: 1,
+      allowed: 2,
+    });
     attempts.countSnapshots.mockResolvedValue(0);
     attempts.saveSnapshotsInBulk.mockResolvedValue({
       questionSnapshots: [],
       answerSnapshots: [],
     } as never);
     attempts.findById.mockResolvedValue({
-      id: 'att-2',
+      id: 'att-tx',
       status: AttemptStatus.Started,
+      attemptNumber: 2,
     } as never);
     questions.findByIdsWithAnswers.mockResolvedValue([] as never);
 
@@ -227,17 +232,12 @@ describe('AttemptService', () => {
       studentId: 'student-1',
     });
 
-    expect(created.id).toBe('att-2');
-    expect(attempts.save).toHaveBeenCalledWith(
-      expect.objectContaining({
-        assignmentId: 'asg-1',
-        attemptNumber: 2,
-        status: AttemptStatus.Started,
-      }),
-    );
+    expect(created.id).toBe('att-tx');
+    expect(attemptQuotas.assertLearnerMayStart).toHaveBeenCalled();
+    expect(dataSource.transaction).toHaveBeenCalled();
   });
 
-  it('rejects another attempt after the quota is used until an extra slot exists', async () => {
+  it('rejects another attempt after this learner used the quota', async () => {
     exams.findWithStructure.mockResolvedValue({
       id: 'exam-1',
       status: ContentLifecycleStatus.Published,
@@ -247,10 +247,11 @@ describe('AttemptService', () => {
       id: 'asg-1',
       examId: 'exam-1',
       status: 'active',
-      extraAttempts: 0,
     } as never);
     attempts.countAttemptsForUserExamByStatus.mockResolvedValue(0);
-    attempts.countAttemptsForAssignment.mockResolvedValue(2);
+    attemptQuotas.assertLearnerMayStart.mockRejectedValue(
+      new ConflictException('Maximum attempts reached'),
+    );
 
     await expect(
       service.start({
@@ -260,6 +261,5 @@ describe('AttemptService', () => {
         studentId: 'student-1',
       }),
     ).rejects.toThrow(/Maximum attempts reached/);
-    expect(attempts.save).not.toHaveBeenCalled();
   });
 });

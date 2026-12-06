@@ -97,6 +97,7 @@ import { AssessmentResultFinalScore1747400000000 } from './migrations/1747400000
 import { StudentIsArchived1747500000000 } from './migrations/1747500000000-StudentIsArchived';
 import { AssessmentExamPartDescription1747600000000 } from './migrations/1747600000000-AssessmentExamPartDescription';
 import { AssignmentExtraAttempts1747700000000 } from './migrations/1747700000000-AssignmentExtraAttempts';
+import { AssignmentLearnerAttemptQuotas1747800000000 } from './migrations/1747800000000-AssignmentLearnerAttemptQuotas';
 
 export default new DataSource({
   ...getDatabaseDataSourceOptions(),
@@ -197,6 +198,7 @@ export default new DataSource({
     StudentIsArchived1747500000000,
     AssessmentExamPartDescription1747600000000,
     AssignmentExtraAttempts1747700000000,
+    AssignmentLearnerAttemptQuotas1747800000000,
   ],
   synchronize: false,
 });

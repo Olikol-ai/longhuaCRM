@@ -6,9 +6,9 @@ import {
   NotFoundException,
   StreamableFile,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { createReadStream } from 'fs';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { AssessmentAccessService } from '../../../common/access/assessment-access.service';
 import { DomainAccessActor } from '../../../common/access/domain-access.types';
 import { buildContentDisposition } from '../../../common/http/content-disposition';
@@ -39,6 +39,7 @@ import {
   AssessmentQuestionRepository,
 } from '../repositories';
 import { AssessmentContentGuard } from './assessment-content.guard';
+import { AssessmentAttemptQuotaService } from './assessment-attempt-quota.service';
 import { AssessmentParticipantResolver } from './assessment-participant-resolver.service';
 import {
   PART_KIND_LABEL,
@@ -177,6 +178,9 @@ export class AttemptService {
     private readonly guard: AssessmentContentGuard,
     private readonly participants: AssessmentParticipantResolver,
     private readonly access: AssessmentAccessService,
+    private readonly attemptQuotas: AssessmentAttemptQuotaService,
+    @InjectDataSource()
+    private readonly dataSource: DataSource,
     @InjectRepository(AssessmentListeningQuestionEntity)
     private readonly listeningQuestions: Repository<AssessmentListeningQuestionEntity>,
   ) {}
@@ -392,19 +396,20 @@ export class AttemptService {
     this.guard.assertPublished(exam.status, 'Exam');
 
     let assignmentId: string | null = input.assignmentId ?? null;
-    let assignmentExtraAttempts = 0;
-    if (assignmentId) {
-      const assignment = this.guard.requireFound(
-        await this.assignments.findById(assignmentId),
-        'Assignment',
-      );
+    let assignment =
+      assignmentId != null
+        ? this.guard.requireFound(
+            await this.assignments.findById(assignmentId),
+            'Assignment',
+          )
+        : null;
+    if (assignment) {
       if (assignment.examId !== exam.id) {
         throw new ConflictException('Assignment does not belong to this Exam');
       }
       if (assignment.status !== AssignmentStatus.Active) {
         throw new ConflictException('Assignment must be active to start an Attempt');
       }
-      assignmentExtraAttempts = Math.max(0, Number(assignment.extraAttempts) || 0);
     }
 
     const live = await this.attempts.countAttemptsForUserExamByStatus(
@@ -421,30 +426,47 @@ export class AttemptService {
       throw new ConflictException('Exam has no AssessmentRule');
     }
 
-    const baseMax = Math.max(1, Number(rule.maxAttempts) || 1);
-    const allowed = assignmentId ? baseMax + assignmentExtraAttempts : baseMax;
-    const priorCount = assignmentId
-      ? await this.attempts.countAttemptsForAssignment(assignmentId)
-      : await this.attempts.countAttemptsForUserExam(input.userId, exam.id);
-    if (priorCount >= allowed) {
-      throw new ConflictException('Maximum attempts reached');
-    }
-
     const startedAt = new Date();
     const expiresAt = new Date(startedAt.getTime() + rule.durationMinutes * 60_000);
 
-    const attempt = await this.attempts.save({
-      examId: exam.id,
-      assignmentId,
-      status: AttemptStatus.Started,
-      submitReason: null,
-      attemptNumber: priorCount + 1,
-      studentId: input.studentId ?? null,
-      teacherId: input.teacherId ?? null,
-      userId: input.userId,
-      startedAt,
-      expiresAt,
-      submittedAt: null,
+    // Per-learner quota is locked inside the transaction so concurrent starts
+    // for the same student cannot overshoot the allowed attempt count.
+    const attempt = await this.dataSource.transaction(async (manager) => {
+      let priorCount = 0;
+      if (assignment) {
+        const quota = await this.attemptQuotas.assertLearnerMayStart(
+          assignment,
+          input.userId,
+          manager,
+        );
+        priorCount = quota.priorCount;
+      } else {
+        const baseMax = Math.max(1, Number(rule.maxAttempts) || 1);
+        priorCount = await this.attempts.countAttemptsForUserExam(
+          input.userId,
+          exam.id,
+        );
+        if (priorCount >= baseMax) {
+          throw new ConflictException('Maximum attempts reached');
+        }
+      }
+
+      const attemptRepo = manager.getRepository(AssessmentAttemptEntity);
+      return attemptRepo.save(
+        attemptRepo.create({
+          examId: exam.id,
+          assignmentId,
+          status: AttemptStatus.Started,
+          submitReason: null,
+          attemptNumber: priorCount + 1,
+          studentId: input.studentId ?? null,
+          teacherId: input.teacherId ?? null,
+          userId: input.userId,
+          startedAt,
+          expiresAt,
+          submittedAt: null,
+        }),
+      );
     });
 
     const existingSnapshots = await this.attempts.countSnapshots(attempt.id);

@@ -47,8 +47,9 @@ export class AssessmentExamAssignmentEntity {
   validTo: Date | null;
 
   /**
-   * Extra attempts granted by a teacher after the exam rule quota is used.
-   * Does not rewrite prior attempts or the shared exam rule.
+   * @deprecated Assignment-wide extras. Use assessment_assignment_learner_quotas
+   * for per-learner grants. Kept for migration compatibility; runtime reads the
+   * learner-quota table instead.
    */
   @Column({ name: 'extra_attempts', type: 'int', default: 0 })
   extraAttempts: number;

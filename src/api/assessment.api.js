@@ -186,10 +186,15 @@ export const assessment = {
     });
   },
 
-  grantExtraAttempt(assignmentId) {
+  grantExtraAttempt(assignmentId, body = {}) {
     return apiFetch(`/assessment/assignments/${assignmentId}/grant-extra-attempt`, {
       method: 'POST',
+      body: JSON.stringify(body),
     });
+  },
+
+  listAssignmentLearnerQuotas(assignmentId) {
+    return apiFetch(`/assessment/assignments/${assignmentId}/learner-quotas`);
   },
 
   listAttempts(params) {
