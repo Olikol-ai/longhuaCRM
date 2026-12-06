@@ -14,6 +14,31 @@ export const EXAM_UI_STATUS_LABEL = {
   [EXAM_UI_STATUS.COMPLETED]: 'Завершён',
 };
 
+/** Slots from the exam rule plus teacher-granted extras on this assignment. */
+export function resolveAttemptAllowance(ruleMaxAttempts, extraAttempts = 0) {
+  const base = Math.max(1, Number(ruleMaxAttempts) || 1);
+  const extra = Math.max(0, Number(extraAttempts) || 0);
+  return base + extra;
+}
+
+export function countConsumingAttempts(attemptsForAssignment = []) {
+  return attemptsForAssignment.filter(
+    (attempt) =>
+      attempt &&
+      (attempt.status === 'created' ||
+        attempt.status === 'started' ||
+        attempt.status === 'submitted'),
+  ).length;
+}
+
+/** A new independent attempt can be started without reopening a submitted one. */
+export function canStartAnotherAttempt(attemptsForAssignment = [], allowed = 1) {
+  if (attemptsForAssignment.some((attempt) => attempt?.status === 'started')) {
+    return false;
+  }
+  return countConsumingAttempts(attemptsForAssignment) < Math.max(1, Number(allowed) || 1);
+}
+
 export function unwrapItems(payload) {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.items)) return payload.items;

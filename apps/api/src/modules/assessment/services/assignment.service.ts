@@ -153,6 +153,64 @@ export class AssignmentService {
     return this.guard.requireFound(updated, 'Assignment');
   }
 
+  /**
+   * Add one unused attempt slot on this assignment.
+   * If a slot is already unused, the call is a no-op so a double click
+   * does not create a second extra attempt.
+   * Prior attempts, answers and grades are not modified.
+   */
+  async grantExtraAttempt(
+    id: string,
+    actor: DomainAccessActor,
+  ): Promise<{
+    granted: boolean;
+    attemptsUsed: number;
+    attemptsAllowed: number;
+    extraAttempts: number;
+    assignment: AssessmentExamAssignmentEntity;
+  }> {
+    await this.access.assertCanManageAssignment(actor, id);
+
+    const assignment = this.guard.requireFound(
+      await this.assignments.findById(id),
+      'Assignment',
+    );
+    if (
+      assignment.status === AssignmentStatus.Cancelled ||
+      assignment.status === AssignmentStatus.Completed
+    ) {
+      throw new ConflictException('Assignment is already terminal');
+    }
+
+    const rule = await this.exams.findRuleByExamId(assignment.examId);
+    const base = Math.max(1, Number(rule?.maxAttempts) || 1);
+    const extra = Math.max(0, Number(assignment.extraAttempts) || 0);
+    const used = await this.assignments.countAttemptsForAssignment(id);
+    const allowed = base + extra;
+
+    if (used < allowed) {
+      return {
+        granted: false,
+        attemptsUsed: used,
+        attemptsAllowed: allowed,
+        extraAttempts: extra,
+        assignment,
+      };
+    }
+
+    const updated = this.guard.requireFound(
+      await this.assignments.update(id, { extraAttempts: extra + 1 }),
+      'Assignment',
+    );
+    return {
+      granted: true,
+      attemptsUsed: used,
+      attemptsAllowed: allowed + 1,
+      extraAttempts: extra + 1,
+      assignment: updated,
+    };
+  }
+
   async activate(id: string): Promise<AssessmentExamAssignmentEntity> {
     const assignment = this.guard.requireFound(
       await this.assignments.findById(id),

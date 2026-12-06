@@ -392,6 +392,7 @@ export class AttemptService {
     this.guard.assertPublished(exam.status, 'Exam');
 
     let assignmentId: string | null = input.assignmentId ?? null;
+    let assignmentExtraAttempts = 0;
     if (assignmentId) {
       const assignment = this.guard.requireFound(
         await this.assignments.findById(assignmentId),
@@ -403,6 +404,7 @@ export class AttemptService {
       if (assignment.status !== AssignmentStatus.Active) {
         throw new ConflictException('Assignment must be active to start an Attempt');
       }
+      assignmentExtraAttempts = Math.max(0, Number(assignment.extraAttempts) || 0);
     }
 
     const live = await this.attempts.countAttemptsForUserExamByStatus(
@@ -419,8 +421,12 @@ export class AttemptService {
       throw new ConflictException('Exam has no AssessmentRule');
     }
 
-    const priorCount = await this.attempts.countAttemptsForUserExam(input.userId, exam.id);
-    if (priorCount >= rule.maxAttempts) {
+    const baseMax = Math.max(1, Number(rule.maxAttempts) || 1);
+    const allowed = assignmentId ? baseMax + assignmentExtraAttempts : baseMax;
+    const priorCount = assignmentId
+      ? await this.attempts.countAttemptsForAssignment(assignmentId)
+      : await this.attempts.countAttemptsForUserExam(input.userId, exam.id);
+    if (priorCount >= allowed) {
       throw new ConflictException('Maximum attempts reached');
     }
 

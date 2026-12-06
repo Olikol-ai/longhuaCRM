@@ -1,5 +1,5 @@
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Loader2, XCircle } from 'lucide-react';
+import { Loader2, Plus, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '@/api';
 import {
@@ -8,6 +8,7 @@ import {
 } from '@/components/assessment/StatusBadges';
 import ResponsiveTable from '@/components/responsive/ResponsiveTable';
 import { Button } from '@/components/ui/button';
+import { Button as DsButton } from '@/design-system';
 import { Card } from '@/components/ui/card';
 import {
   AlertDialog,
@@ -26,6 +27,10 @@ import {
   ASSIGNMENT_TARGET_LABEL,
   formatDateTime,
 } from '@/lib/assessment-admin';
+import {
+  countConsumingAttempts,
+  resolveAttemptAllowance,
+} from '@/lib/assessment-ui';
 
 const ATTEMPT_STATUS_LABEL = {
   created: 'Создана',
@@ -48,7 +53,42 @@ export default function AssessmentAssignmentDetail() {
     reload,
   } = useAssessmentAssignmentDetail(assignmentId);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmGrant, setConfirmGrant] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const attemptsAllowed = resolveAttemptAllowance(
+    exam?.rule?.max_attempts,
+    assignment?.extra_attempts,
+  );
+  const attemptsUsed = countConsumingAttempts(attempts);
+  const canGrantExtra =
+    assignment?.status !== 'cancelled' &&
+    assignment?.status !== 'completed' &&
+    attemptsUsed >= attemptsAllowed;
+
+  const handleGrantExtra = async () => {
+    setBusy(true);
+    try {
+      const result = await api.assessment.grantExtraAttempt(assignmentId);
+      toast({
+        title: result?.granted === false ? 'Попытка уже доступна' : 'Дополнительная попытка выдана',
+        description:
+          result?.attempts_allowed != null
+            ? `Доступно попыток: ${result.attempts_allowed}. Предыдущие результаты не изменены.`
+            : 'Предыдущие результаты не изменены.',
+      });
+      setConfirmGrant(false);
+      reload();
+    } catch (err) {
+      toast({
+        title: 'Не удалось выдать попытку',
+        description: err?.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleCancel = async () => {
     setBusy(true);
@@ -120,18 +160,32 @@ export default function AssessmentAssignmentDetail() {
             {ASSIGNMENT_TARGET_LABEL[assignment.target_type] || assignment.target_type}
           </p>
         </div>
-        {assignment.status !== 'cancelled' && assignment.status !== 'completed' && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-rose-600"
-            disabled={busy}
-            onClick={() => setConfirmCancel(true)}
-          >
-            <XCircle className="h-4 w-4 mr-1" />
-            Отменить
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canGrantExtra && (
+            <DsButton
+              intent="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => setConfirmGrant(true)}
+              data-testid="grant-extra-attempt"
+            >
+              <Plus className="h-4 w-4 mr-1" />
+              Выдать ещё одну попытку
+            </DsButton>
+          )}
+          {assignment.status !== 'cancelled' && assignment.status !== 'completed' && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-rose-600"
+              disabled={busy}
+              onClick={() => setConfirmCancel(true)}
+            >
+              <XCircle className="h-4 w-4 mr-1" />
+              Отменить
+            </Button>
+          )}
+        </div>
       </div>
 
       <Card className="p-4 sm:p-5 space-y-2 text-sm">
@@ -142,8 +196,8 @@ export default function AssessmentAssignmentDetail() {
         {exam?.rule && (
           <p className="text-muted-foreground dark:text-slate-300">
             <span className="text-muted-foreground">Правило: </span>
-            {exam.rule.duration_minutes} мин · {exam.rule.max_attempts} попыт. · проходной{' '}
-            {exam.rule.pass_score_percent}%
+            {exam.rule.duration_minutes} мин · использовано {attemptsUsed} из {attemptsAllowed}{' '}
+            попыт. · проходной {exam.rule.pass_score_percent}%
           </p>
         )}
       </Card>
@@ -253,6 +307,24 @@ export default function AssessmentAssignmentDetail() {
           />
         )}
       </Card>
+
+      <AlertDialog open={confirmGrant} onOpenChange={setConfirmGrant}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Выдать ещё одну попытку?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Ученик получит отдельное новое прохождение. Сданная попытка, ответы и оценка
+              останутся без изменений.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Назад</AlertDialogCancel>
+            <AlertDialogAction disabled={busy} onClick={handleGrantExtra}>
+              {busy ? 'Выдаём…' : 'Выдать попытку'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
         <AlertDialogContent>

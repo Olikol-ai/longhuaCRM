@@ -186,6 +186,12 @@ export const assessment = {
     });
   },
 
+  grantExtraAttempt(assignmentId) {
+    return apiFetch(`/assessment/assignments/${assignmentId}/grant-extra-attempt`, {
+      method: 'POST',
+    });
+  },
+
   listAttempts(params) {
     return apiFetch(`/assessment/attempts${toQuery(params)}`);
   },

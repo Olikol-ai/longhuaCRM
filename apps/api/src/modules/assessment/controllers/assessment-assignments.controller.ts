@@ -89,6 +89,20 @@ export class AssessmentAssignmentsController {
     return this.assignments.getForActor(assignmentId, user);
   }
 
+  @Post(':assignmentId/grant-extra-attempt')
+  @Roles('admin', 'teacher', 'tutor')
+  @ApiOperation({
+    summary:
+      'Grant one extra independent attempt after the current quota is used',
+  })
+  @ApiResponse({ status: 200, description: 'Extra attempt granted or already available' })
+  grantExtraAttempt(
+    @CurrentUser() user: JwtPayload,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+  ) {
+    return this.assignments.grantExtraAttempt(assignmentId, user);
+  }
+
   @Post(':assignmentId/cancel')
   @Roles('admin', 'teacher', 'tutor')
   @ApiOperation({ summary: 'Cancel assignment' })

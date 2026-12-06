@@ -77,6 +77,10 @@ export class AssessmentAttemptRepository {
     return this.attemptRepo.count({ where: { userId, examId } });
   }
 
+  countAttemptsForAssignment(assignmentId: string): Promise<number> {
+    return this.attemptRepo.count({ where: { assignmentId } });
+  }
+
   countAttemptsForUserExamByStatus(
     userId: string,
     examId: string,

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/api';
 import {
   EXAM_UI_STATUS,
+  canStartAnotherAttempt,
   findLatestSubmittedAttempt,
   findLiveAttempt,
+  resolveAttemptAllowance,
   resolveExamCardStatus,
   unwrapItems,
 } from '@/lib/assessment-ui';
@@ -46,8 +48,16 @@ export function useStudentExamCards() {
 
       const nextCards = assignments.map((assignment) => {
         const exam = examById.get(assignment.exam_id);
-        const examAttempts = attempts.filter((att) => att.exam_id === assignment.exam_id);
+        const examAttempts = attempts.filter(
+          (att) =>
+            att.assignment_id === assignment.id ||
+            (!att.assignment_id && att.exam_id === assignment.exam_id),
+        );
         const status = resolveExamCardStatus(examAttempts);
+        const attemptsAllowed = resolveAttemptAllowance(
+          exam?.rule?.max_attempts,
+          assignment.extra_attempts,
+        );
         const lastSubmitted = findLatestSubmittedAttempt(examAttempts);
         const result = lastSubmitted
           ? resultByAttemptId.get(lastSubmitted.id) || null
@@ -56,6 +66,8 @@ export function useStudentExamCards() {
           assignment,
           exam,
           status,
+          attemptsAllowed,
+          canStartAnother: canStartAnotherAttempt(examAttempts, attemptsAllowed),
           liveAttempt: findLiveAttempt(examAttempts),
           lastSubmitted,
           result,

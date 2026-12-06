@@ -52,4 +52,9 @@ export class AssessmentAssignmentRepository {
       where: { assignmentId, status: AttemptStatus.Started },
     });
   }
+
+  /** Every attempt row for this assignment, including submitted and reviewed ones. */
+  countAttemptsForAssignment(assignmentId: string): Promise<number> {
+    return this.attemptRepo.count({ where: { assignmentId } });
+  }
 }

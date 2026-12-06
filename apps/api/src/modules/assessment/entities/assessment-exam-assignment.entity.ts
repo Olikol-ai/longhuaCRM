@@ -46,6 +46,13 @@ export class AssessmentExamAssignmentEntity {
   @Column({ name: 'valid_to', type: 'timestamptz', nullable: true })
   validTo: Date | null;
 
+  /**
+   * Extra attempts granted by a teacher after the exam rule quota is used.
+   * Does not rewrite prior attempts or the shared exam rule.
+   */
+  @Column({ name: 'extra_attempts', type: 'int', default: 0 })
+  extraAttempts: number;
+
   @Column({ name: 'assessment_rule_override_id', type: 'uuid', nullable: true })
   assessmentRuleOverrideId: string | null;
 

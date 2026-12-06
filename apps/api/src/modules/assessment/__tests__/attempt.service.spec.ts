@@ -23,6 +23,7 @@ describe('AttemptService', () => {
     update: jest.fn(),
     countAttemptsForUserExamByStatus: jest.fn(),
     countAttemptsForUserExam: jest.fn(),
+    countAttemptsForAssignment: jest.fn(),
     countSnapshots: jest.fn(),
     saveSnapshotsInBulk: jest.fn(),
     findAttemptAnswersByAttemptId: jest.fn(),
@@ -179,5 +180,86 @@ describe('AttemptService', () => {
         teacherId: null,
       }),
     ).rejects.toThrow(/Snapshot already exists/);
+  });
+
+  it('starts a new attempt when the first of two is already submitted', async () => {
+    exams.findWithStructure.mockResolvedValue({
+      id: 'exam-1',
+      status: ContentLifecycleStatus.Published,
+      sections: [],
+      examQuestions: [],
+      parts: [],
+      rule: {
+        durationMinutes: 30,
+        maxAttempts: 2,
+        randomizeQuestions: false,
+        randomizeAnswers: false,
+      },
+    } as never);
+    assignments.findById.mockResolvedValue({
+      id: 'asg-1',
+      examId: 'exam-1',
+      status: 'active',
+      extraAttempts: 0,
+    } as never);
+    attempts.countAttemptsForUserExamByStatus.mockResolvedValue(0);
+    attempts.countAttemptsForAssignment.mockResolvedValue(1);
+    attempts.save.mockResolvedValue({
+      id: 'att-2',
+      status: AttemptStatus.Started,
+      attemptNumber: 2,
+    } as never);
+    attempts.countSnapshots.mockResolvedValue(0);
+    attempts.saveSnapshotsInBulk.mockResolvedValue({
+      questionSnapshots: [],
+      answerSnapshots: [],
+    } as never);
+    attempts.findById.mockResolvedValue({
+      id: 'att-2',
+      status: AttemptStatus.Started,
+    } as never);
+    questions.findByIdsWithAnswers.mockResolvedValue([] as never);
+
+    const created = await service.start({
+      examId: 'exam-1',
+      assignmentId: 'asg-1',
+      userId: 'user-1',
+      studentId: 'student-1',
+    });
+
+    expect(created.id).toBe('att-2');
+    expect(attempts.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assignmentId: 'asg-1',
+        attemptNumber: 2,
+        status: AttemptStatus.Started,
+      }),
+    );
+  });
+
+  it('rejects another attempt after the quota is used until an extra slot exists', async () => {
+    exams.findWithStructure.mockResolvedValue({
+      id: 'exam-1',
+      status: ContentLifecycleStatus.Published,
+      rule: { durationMinutes: 30, maxAttempts: 2 },
+    } as never);
+    assignments.findById.mockResolvedValue({
+      id: 'asg-1',
+      examId: 'exam-1',
+      status: 'active',
+      extraAttempts: 0,
+    } as never);
+    attempts.countAttemptsForUserExamByStatus.mockResolvedValue(0);
+    attempts.countAttemptsForAssignment.mockResolvedValue(2);
+
+    await expect(
+      service.start({
+        examId: 'exam-1',
+        assignmentId: 'asg-1',
+        userId: 'user-1',
+        studentId: 'student-1',
+      }),
+    ).rejects.toThrow(/Maximum attempts reached/);
+    expect(attempts.save).not.toHaveBeenCalled();
   });
 });
