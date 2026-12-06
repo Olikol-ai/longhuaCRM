@@ -73,6 +73,7 @@ async function createMinimalPublishedExam(
   adminToken: string,
   suffix: string,
   maxAttempts: number,
+  allowRetake = true,
 ): Promise<string> {
   const auth = authHeader(adminToken);
   const question = await api(app)
@@ -117,7 +118,7 @@ async function createMinimalPublishedExam(
       rule: {
         duration_minutes: 20,
         max_attempts: maxAttempts,
-        allow_retake: true,
+        allow_retake: allowRetake,
         retake_policy: 'last',
         allow_review: false,
         show_result_after_submit: true,
@@ -463,5 +464,88 @@ describeE2E('Assessment per-learner attempt quotas (e2e)', () => {
     ]);
     const statuses = [first.status, second.status].sort();
     expect(statuses).toEqual([201, 409]);
+  }, 240000);
+
+  it('keeps second attempt available after a reviewed first try and blocks duplicate assign', async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const auth = authHeader(adminToken);
+    // Mirror production контрольные: max_attempts=2 with allow_retake left false.
+    const examId = await createMinimalPublishedExam(
+      app,
+      adminToken,
+      `rev-${suffix}`,
+      2,
+      false,
+    );
+
+    const student = await createStudentWithUser(app, adminToken, `rev-s-${suffix}`);
+    const assign = await api(app)
+      .post('/api/assessment/assignments')
+      .set(auth)
+      .send({
+        exam_id: examId,
+        target_type: 'student',
+        target_id: student.studentId,
+      })
+      .expect(201);
+    const assignmentId = assign.body.id as string;
+
+    const first = await api(app)
+      .post('/api/assessment/attempts')
+      .set(authHeader(student.token))
+      .send({ exam_id: examId, assignment_id: assignmentId })
+      .expect(201);
+    const firstId = first.body.id as string;
+    await submitStartedAttempt(app, student.token, firstId);
+
+    const result = await api(app)
+      .get(`/api/assessment/attempts/${firstId}/result`)
+      .set(authHeader(student.token))
+      .expect(200);
+    expect(['passed', 'failed', 'pending_review']).toContain(result.body.status);
+
+    const listed = await api(app)
+      .get('/api/assessment/assignments')
+      .set(authHeader(student.token))
+      .expect(200);
+    const items = listed.body.items ?? listed.body;
+    const row = items.find((item: { id: string }) => item.id === assignmentId);
+    expect(row).toMatchObject({
+      learner_attempts_used: 1,
+      learner_attempts_allowed: 2,
+      learner_can_start_another: true,
+    });
+
+    const dup = await api(app)
+      .post('/api/assessment/assignments')
+      .set(auth)
+      .send({
+        exam_id: examId,
+        target_type: 'student',
+        target_id: student.studentId,
+      })
+      .expect(409);
+    expect(String(dup.body.message || '')).toMatch(/Пройти ещё раз|Осталось попыток/i);
+
+    const second = await api(app)
+      .post('/api/assessment/attempts')
+      .set(authHeader(student.token))
+      .send({ exam_id: examId, assignment_id: assignmentId })
+      .expect(201);
+    expect(second.body.id).not.toBe(firstId);
+    expect(second.body.attempt_number ?? second.body.attemptNumber).toBe(2);
+
+    const firstAgain = await api(app)
+      .get(`/api/assessment/attempts/${firstId}`)
+      .set(authHeader(student.token))
+      .expect(200);
+    expect(firstAgain.body.status).toBe('submitted');
+    expect(firstAgain.body.attempt_number ?? firstAgain.body.attemptNumber).toBe(1);
+
+    await api(app)
+      .post('/api/assessment/attempts')
+      .set(authHeader(student.token))
+      .send({ exam_id: examId, assignment_id: assignmentId })
+      .expect(409);
   }, 240000);
 });

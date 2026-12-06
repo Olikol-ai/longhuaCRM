@@ -59,12 +59,19 @@ export function useStudentExamCards() {
             ? Number(assignment.learner_attempts_allowed)
             : resolveAttemptAllowance(
                 exam?.rule?.max_attempts,
-                assignment.learner_extra_attempts ?? 0,
+                assignment.learner_extra_attempts ??
+                  assignment.extra_attempts ??
+                  0,
               );
         const attemptsUsed =
           assignment.learner_attempts_used != null
             ? Number(assignment.learner_attempts_used)
             : examAttempts.length;
+        const canStartAnother =
+          typeof assignment.learner_can_start_another === 'boolean'
+            ? assignment.learner_can_start_another &&
+              !examAttempts.some((att) => att?.status === 'started')
+            : canStartAnotherAttempt(examAttempts, attemptsAllowed);
         const lastSubmitted = findLatestSubmittedAttempt(examAttempts);
         const result = lastSubmitted
           ? resultByAttemptId.get(lastSubmitted.id) || null
@@ -75,7 +82,7 @@ export function useStudentExamCards() {
           status,
           attemptsAllowed,
           attemptsUsed,
-          canStartAnother: canStartAnotherAttempt(examAttempts, attemptsAllowed),
+          canStartAnother,
           liveAttempt: findLiveAttempt(examAttempts),
           lastSubmitted,
           result,

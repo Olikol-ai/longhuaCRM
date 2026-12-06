@@ -157,9 +157,12 @@ export default function AssignmentCreateDialog({
       onCreated?.(created);
       onOpenChange(false);
     } catch (err) {
-      setError(
-        userFacingError(err, 'Не удалось создать назначение'),
-      );
+      const raw = String(err?.message || '');
+      if (/уже назначен/i.test(raw)) {
+        setError(raw);
+      } else {
+        setError(userFacingError(err, 'Не удалось создать назначение'));
+      }
     } finally {
       setSaving(false);
     }

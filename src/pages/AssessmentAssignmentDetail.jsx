@@ -216,6 +216,18 @@ export default function AssessmentAssignmentDetail() {
         <h2 className="font-semibold text-foreground">
           Назначенные пользователи ({participantRows.length})
         </h2>
+        {participantRows.some(
+          (p) => p.attemptsUsed < p.attemptsAllowed && !p.canGrantExtra,
+        ) ? (
+          <p
+            className="text-sm text-foreground rounded-xl border border-brand/30 bg-brand-soft/40 dark:bg-brand-soft/20 px-3 py-2"
+            data-testid="assignment-remaining-attempts-hint"
+          >
+            У ученика ещё есть доступные попытки в этом назначении. Повторно
+            назначать экзамен не нужно — ученик начинает следующую попытку кнопкой
+            «Пройти ещё раз» в разделе «Мои экзамены».
+          </p>
+        ) : null}
         {participantRows.length === 0 ? (
           <p className="text-sm text-muted-foreground">Список участников пуст</p>
         ) : (

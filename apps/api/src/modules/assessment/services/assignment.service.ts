@@ -48,6 +48,7 @@ export class AssignmentService {
       learnerExtraAttempts?: number;
       learnerAttemptsUsed?: number;
       learnerAttemptsAllowed?: number;
+      learnerCanStartAnother?: boolean;
     }
   > {
     const assignment = await this.access.assertCanReadAssignment(actor, id);
@@ -62,6 +63,7 @@ export class AssignmentService {
       learnerExtraAttempts: snapshot.extraAttempts,
       learnerAttemptsUsed: snapshot.attemptsUsed,
       learnerAttemptsAllowed: snapshot.attemptsAllowed,
+      learnerCanStartAnother: snapshot.canStartAnother,
     });
   }
 
@@ -111,6 +113,7 @@ export class AssignmentService {
             learnerExtraAttempts: snapshot.extraAttempts,
             learnerAttemptsUsed: snapshot.attemptsUsed,
             learnerAttemptsAllowed: snapshot.attemptsAllowed,
+            learnerCanStartAnother: snapshot.canStartAnother,
           });
         }),
       );
@@ -144,7 +147,7 @@ export class AssignmentService {
     );
     if (duplicate) {
       throw new ConflictException(
-        'Этот экзамен уже назначен данному получателю',
+        await this.buildDuplicateAssignmentMessage(duplicate),
       );
     }
 
@@ -232,5 +235,52 @@ export class AssignmentService {
       return AssignmentStatus.Scheduled;
     }
     return AssignmentStatus.Active;
+  }
+
+  /**
+   * Keep duplicate-assignment protection, but tell teachers when the learner
+   * still has unused attempts on the existing assignment (no re-assign needed).
+   */
+  private async buildDuplicateAssignmentMessage(
+    duplicate: AssessmentExamAssignmentEntity,
+  ): Promise<string> {
+    if (duplicate.targetType !== AssignmentTargetType.Student) {
+      return 'Этот экзамен уже назначен данному получателю';
+    }
+
+    try {
+      const snapshots =
+        await this.attemptQuotas.listSnapshotsForAssignment(duplicate.id);
+      const snap = snapshots[0];
+      if (!snap) {
+        return 'Этот экзамен уже назначен данному получателю';
+      }
+      const remaining = Math.max(0, snap.attemptsAllowed - snap.attemptsUsed);
+      if (snap.hasLiveAttempt) {
+        return (
+          `Этот экзамен уже назначен данному получателю. ` +
+          `Ученик сейчас проходит попытку в рамках существующего назначения — ` +
+          `повторно назначать экзамен не нужно.`
+        );
+      }
+      if (snap.canStartAnother && remaining > 0) {
+        return (
+          `Этот экзамен уже назначен данному получателю. ` +
+          `Осталось попыток: ${remaining} из ${snap.attemptsAllowed}. ` +
+          `Повторное назначение не нужно — ученик может нажать «Пройти ещё раз» в «Мои экзамены».`
+        );
+      }
+      if (snap.attemptsUsed >= snap.attemptsAllowed) {
+        return (
+          `Этот экзамен уже назначен данному получателю. ` +
+          `Все попытки использованы (${snap.attemptsUsed} из ${snap.attemptsAllowed}). ` +
+          `Откройте назначение и нажмите «Выдать ещё одну попытку».`
+        );
+      }
+    } catch {
+      // Fall through to the generic conflict text.
+    }
+
+    return 'Этот экзамен уже назначен данному получателю';
   }
 }

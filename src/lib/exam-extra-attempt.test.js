@@ -64,6 +64,8 @@ test('teacher UI grants an extra attempt per student and students cannot call th
   assert.match(detail, /grant-extra-attempt-/);
   assert.match(detail, /student_id/);
   assert.match(detail, /Другие ученики назначения не/);
+  assert.match(detail, /Пройти ещё раз/);
+  assert.match(detail, /assignment-remaining-attempts-hint/);
   assert.match(api, /grant-extra-attempt/);
   assert.match(api, /learner-quotas/);
   assert.match(controller, /@Roles\('admin', 'teacher', 'tutor'\)/);
@@ -78,4 +80,14 @@ test('teacher UI grants an extra attempt per student and students cannot call th
   assert.match(quotaService, /assignmentId, userId/);
   assert.match(card, /exam-start-another-button/);
   assert.match(card, /Пройти ещё раз/);
+  const assignmentService = readFileSync(
+    join(
+      root,
+      'apps/api/src/modules/assessment/services/assignment.service.ts',
+    ),
+    'utf8',
+  );
+  assert.match(assignmentService, /learnerCanStartAnother/);
+  assert.match(assignmentService, /buildDuplicateAssignmentMessage/);
+  assert.match(assignmentService, /Осталось попыток/);
 });

@@ -109,6 +109,15 @@ export default function ExamAssignmentCard({
               Начать экзамен
             </Button>
           )}
+          {card.status === EXAM_UI_STATUS.IN_PROGRESS && (
+            <Button
+              className="w-full sm:w-auto bg-amber-600 hover:bg-amber-700"
+              disabled={busy}
+              onClick={() => onContinue?.(card)}
+            >
+              Продолжить
+            </Button>
+          )}
           {card.status === EXAM_UI_STATUS.COMPLETED && card.canStartAnother && (
             <Button
               className="w-full sm:w-auto bg-primary hover:bg-primary/90"
@@ -117,15 +126,6 @@ export default function ExamAssignmentCard({
               data-testid="exam-start-another-button"
             >
               Пройти ещё раз
-            </Button>
-          )}
-          {card.status === EXAM_UI_STATUS.IN_PROGRESS && (
-            <Button
-              className="w-full sm:w-auto bg-amber-600 hover:bg-amber-700"
-              disabled={busy}
-              onClick={() => onContinue?.(card)}
-            >
-              Продолжить
             </Button>
           )}
           {card.status === EXAM_UI_STATUS.COMPLETED && reviewed && (

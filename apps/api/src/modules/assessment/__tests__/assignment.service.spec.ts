@@ -94,4 +94,40 @@ describe('AssignmentService', () => {
     expect(result.granted).toBe(true);
     expect(result.userId).toBe('user-1');
   });
+
+  it('keeps duplicate assignment protection but explains remaining attempts', async () => {
+    exams.findById.mockResolvedValue({
+      id: 'exam-1',
+      status: 'published',
+    } as never);
+    assignments.filterByExamId.mockResolvedValue([
+      {
+        id: 'asg-existing',
+        examId: 'exam-1',
+        targetType: 'student',
+        targetId: 'stu-1',
+        status: AssignmentStatus.Active,
+      },
+    ] as never);
+    attemptQuotas.listSnapshotsForAssignment.mockResolvedValue([
+      {
+        attemptsUsed: 1,
+        attemptsAllowed: 2,
+        canStartAnother: true,
+        extraAttempts: 0,
+      },
+    ]);
+
+    await expect(
+      service.create(
+        {
+          examId: 'exam-1',
+          targetType: 'student' as never,
+          targetId: 'stu-1',
+        },
+        { sub: 'teacher-1', role: 'teacher', email: 't@test.local' },
+      ),
+    ).rejects.toThrow(/Пройти ещё раз|Осталось попыток/);
+    expect(assignments.save).not.toHaveBeenCalled();
+  });
 });
