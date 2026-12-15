@@ -328,9 +328,11 @@ log "Pull OK: $COMMIT_BEFORE -> $COMMIT_AFTER"
 
 # --- 5. Dependencies ----------------------------------------------------------
 log "Installing root dependencies..."
-npm install
+# Build needs Nest CLI / TypeScript (devDependencies). Shell NODE_ENV=production
+# would omit them and break `nest build`.
+npm install --include=dev
 log "Installing apps/api dependencies..."
-npm install --prefix apps/api
+npm install --prefix apps/api --include=dev
 log "npm install OK"
 
 # --- 6. Pre-migration backup --------------------------------------------------
