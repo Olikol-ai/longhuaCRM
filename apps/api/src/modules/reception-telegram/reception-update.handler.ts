@@ -11,6 +11,13 @@ import {
   RECEPTION_WELCOME,
   TYPE_OPTIONS,
 } from './reception-copy';
+import {
+  RECEPTION_ADMIN_EMPTY,
+  RECEPTION_ADMIN_HELP,
+  RECEPTION_ADMIN_MENU_INTRO,
+  adminStatusLabel,
+} from './reception-admin-copy';
+import type { ReceptionInquiryStatus } from './entities/reception-inquiry.entity';
 
 type TgUser = { id?: number; username?: string; first_name?: string };
 type TgChat = { id?: number };
@@ -255,7 +262,7 @@ export class ReceptionUpdateHandler {
           senderTelegramId: userId,
         });
         await this.inquiries.setInquiryStatus(dialog.inquiryId, 'awaiting_reply');
-        await this.notifyAdminsNewClientMessage(dialog.id, contentType);
+        await this.notifyAdminsNewClientMessage(dialog.id, contentType, message.caption || null);
         await this.gateway.sendMessage(chatId, 'Сообщение передано администратору.');
         return;
       }
@@ -285,7 +292,7 @@ export class ReceptionUpdateHandler {
         senderTelegramId: userId,
       });
       await this.inquiries.setInquiryStatus(dialog.inquiryId, 'awaiting_reply');
-      await this.notifyAdminsNewClientMessage(dialog.id, 'text');
+      await this.notifyAdminsNewClientMessage(dialog.id, 'text', text);
       await this.gateway.sendMessage(chatId, 'Сообщение передано администратору.');
     }
   }
@@ -526,6 +533,15 @@ export class ReceptionUpdateHandler {
     return typeof id === 'number' ? id : null;
   }
 
+  private firstName(fullName: string | null | undefined): string {
+    const parts = String(fullName ?? '').trim().split(/\s+/).filter(Boolean);
+    return parts[0] || 'клиенту';
+  }
+
+  private dativeName(fullName: string | null | undefined): string {
+    return this.firstName(fullName);
+  }
+
   private async deliverAdminReply(params: {
     adminId: string;
     chatId: string;
@@ -537,7 +553,7 @@ export class ReceptionUpdateHandler {
     if (!dialog || dialog.status !== 'open') {
       await this.gateway.sendMessage(
         params.chatId,
-        'Диалог закрыт или не найден. Выберите обращение снова.',
+        'Диалог закрыт или не найден. Откройте заявку снова.',
       );
       return;
     }
@@ -552,7 +568,7 @@ export class ReceptionUpdateHandler {
     if (contentType !== 'text' && !params.text) {
       await this.gateway.sendMessage(
         params.chatId,
-        'Пока поддерживается текстовый ответ клиенту. Вложение сохранено в истории как пометка.',
+        'Сейчас можно отправить клиенту обычный текст. Вложение сохранено в истории как пометка.',
       );
     }
     const body =
@@ -575,11 +591,31 @@ export class ReceptionUpdateHandler {
     });
     await this.inquiries.setInquiryStatus(dialog.inquiryId, 'active');
     const inquiry = dialog.inquiry;
+    const name = this.dativeName(inquiry?.clientName);
     const confirm = await this.gateway.sendMessage(
       params.chatId,
       sendResult.ok
-        ? `✅ Отправлено в диалог #${inquiry?.inquiryNumber ?? '—'} (${inquiry?.clientName ?? 'клиент'}).`
-        : 'Не удалось доставить сообщение клиенту. Контекст диалога сохранён — попробуйте ещё раз.',
+        ? `✅ Сообщение отправлено ${name}${inquiry ? ` (заявка №${inquiry.inquiryNumber})` : ''}.`
+        : 'Не удалось доставить сообщение клиенту. Попробуйте ещё раз.',
+      {
+        replyMarkup: {
+          inline_keyboard: [
+            [
+              {
+                text: '💬 Написать ещё',
+                callback_data: `a:reply:${dialog.id}`,
+              },
+            ],
+            [
+              {
+                text: '📋 Вернуться к заявке',
+                callback_data: `a:open:${dialog.inquiryId}`,
+              },
+            ],
+            [{ text: '🏠 Главное меню', callback_data: 'a:menu' }],
+          ],
+        },
+      },
     );
     const confirmId = this.extractSentMessageId(confirm);
     if (confirmId != null) {
@@ -591,6 +627,38 @@ export class ReceptionUpdateHandler {
     }
   }
 
+  private async sendAdminMainMenu(chatId: string): Promise<void> {
+    const { newCount, awaitingCount } = await this.inquiries.countMenuBadges();
+    await this.gateway.sendWelcomePhoto(chatId, 'Добро пожаловать в Longhua!');
+    await this.gateway.sendMessage(chatId, RECEPTION_ADMIN_MENU_INTRO, {
+      replyMarkup: {
+        inline_keyboard: [
+          [
+            {
+              text: `📥 Новые заявки (${newCount})`,
+              callback_data: 'a:list:new:0',
+            },
+          ],
+          [{ text: '💬 Все обращения', callback_data: 'a:list:all:0' }],
+          [
+            {
+              text: `⏳ Ждут моего ответа (${awaitingCount})`,
+              callback_data: 'a:list:awaiting_reply:0',
+            },
+          ],
+          [
+            {
+              text: '✅ Обработанные заявки',
+              callback_data: 'a:list:closed:0',
+            },
+          ],
+          [{ text: '🔍 Найти клиента', callback_data: 'a:search' }],
+          [{ text: 'ℹ️ Помощь', callback_data: 'a:help' }],
+        ],
+      },
+    });
+  }
+
   private async handleAdminMessage(
     message: TgMessage,
     adminId: string,
@@ -599,17 +667,112 @@ export class ReceptionUpdateHandler {
     const text = String(message.text ?? '').trim();
     const session = await this.inquiries.getOrCreateAdminSession(adminId);
 
-    if (text === '/start' || text === '/inbox' || text === '📥 Входящие') {
+    if (text === '/start') {
+      session.mode = 'idle';
+      session.listFilter = 'new';
+      session.listPage = 0;
+      session.activeDialogId = null;
+      await this.inquiries.saveAdminSession(session);
+      await this.sendAdminMainMenu(chatId);
+      return;
+    }
+
+    if (text === '/inbox' || text === '📥 Входящие' || text === '📥 Новые заявки') {
       session.mode = 'list';
       session.listFilter = 'new';
       session.listPage = 0;
       session.activeDialogId = null;
       await this.inquiries.saveAdminSession(session);
-      await this.sendAdminInbox(chatId, session.listFilter, session.listPage);
+      await this.sendAdminInbox(chatId, 'new', 0);
       return;
     }
 
-    // Telegram Reply → resolve dialog from remembered admin-chat message ids.
+    if (session.mode === 'awaiting_search') {
+      if (!text || text.startsWith('/')) {
+        await this.gateway.sendMessage(
+          chatId,
+          'Введите имя, телефон или номер заявки.',
+          {
+            replyMarkup: {
+              inline_keyboard: [[{ text: '🏠 Главное меню', callback_data: 'a:menu' }]],
+            },
+          },
+        );
+        return;
+      }
+      const rows = await this.inquiries.searchInquiries(text, 10);
+      session.mode = 'list';
+      await this.inquiries.saveAdminSession(session);
+      if (rows.length === 0) {
+        await this.gateway.sendMessage(
+          chatId,
+          'По вашему запросу ничего не найдено. Попробуйте проверить имя или номер телефона.',
+          {
+            replyMarkup: {
+              inline_keyboard: [
+                [{ text: '🔍 Искать снова', callback_data: 'a:search' }],
+                [{ text: '🏠 Главное меню', callback_data: 'a:menu' }],
+              ],
+            },
+          },
+        );
+        return;
+      }
+      await this.gateway.sendMessage(chatId, `Найдено: ${rows.length}. Выберите заявку:`);
+      for (const inquiry of rows) {
+        await this.sendInquiryListCard(chatId, adminId, inquiry.id);
+      }
+      await this.gateway.sendMessage(chatId, 'Готово.', {
+        replyMarkup: {
+          inline_keyboard: [[{ text: '🏠 Главное меню', callback_data: 'a:menu' }]],
+        },
+      });
+      return;
+    }
+
+    if (session.mode === 'awaiting_note') {
+      if (!session.activeDialogId) {
+        session.mode = 'idle';
+        await this.inquiries.saveAdminSession(session);
+        await this.gateway.sendMessage(chatId, 'Контекст заметки потерян.');
+        await this.sendAdminMainMenu(chatId);
+        return;
+      }
+      if (!text) {
+        await this.gateway.sendMessage(
+          chatId,
+          'Напишите заметку для себя и других администраторов. Клиент её не увидит.',
+        );
+        return;
+      }
+      await this.inquiries.addAdminNote({
+        dialogId: session.activeDialogId,
+        adminTelegramId: adminId,
+        text,
+      });
+      session.mode = 'dialog';
+      await this.inquiries.saveAdminSession(session);
+      const dialog = await this.inquiries.findDialogById(session.activeDialogId);
+      await this.gateway.sendMessage(
+        chatId,
+        `✅ Заметка сохранена к заявке №${dialog?.inquiry?.inquiryNumber ?? '—'}. Клиент её не увидит.`,
+        {
+          replyMarkup: {
+            inline_keyboard: [
+              [
+                {
+                  text: '📋 Вернуться к заявке',
+                  callback_data: `a:open:${dialog?.inquiryId ?? ''}`,
+                },
+              ],
+              [{ text: '🏠 Главное меню', callback_data: 'a:menu' }],
+            ],
+          },
+        },
+      );
+      return;
+    }
+
     if (message.reply_to_message?.message_id != null) {
       const replyDialog = await this.inquiries.findDialogByAdminReply(
         adminId,
@@ -631,7 +794,7 @@ export class ReceptionUpdateHandler {
       if (session.mode !== 'awaiting_reply') {
         await this.gateway.sendMessage(
           chatId,
-          'Не удалось сопоставить Reply с диалогом. Откройте обращение и нажмите «Ответить».',
+          'Не удалось понять, кому ответить. Откройте заявку и нажмите «Написать клиенту».',
         );
         return;
       }
@@ -639,13 +802,13 @@ export class ReceptionUpdateHandler {
 
     if (session.mode === 'awaiting_reply') {
       if (!session.activeDialogId) {
-        session.mode = 'list';
+        session.mode = 'idle';
         await this.inquiries.saveAdminSession(session);
         await this.gateway.sendMessage(
           chatId,
-          'Контекст ответа потерян. Выберите диалог заново.',
+          'Контекст ответа потерян. Откройте заявку снова.',
         );
-        await this.sendAdminInbox(chatId, session.listFilter, session.listPage);
+        await this.sendAdminMainMenu(chatId);
         return;
       }
       await this.deliverAdminReply({
@@ -662,7 +825,12 @@ export class ReceptionUpdateHandler {
 
     await this.gateway.sendMessage(
       chatId,
-      'Команды администратора Longhua Reception:\n/inbox — входящие обращения\nОткройте диалог кнопкой и нажмите «Ответить».',
+      'Откройте главное меню кнопками ниже — так удобнее работать с заявками.',
+      {
+        replyMarkup: {
+          inline_keyboard: [[{ text: '🏠 Главное меню', callback_data: 'a:menu' }]],
+        },
+      },
     );
   }
 
@@ -673,6 +841,57 @@ export class ReceptionUpdateHandler {
     data: string,
   ): Promise<void> {
     const session = await this.inquiries.getOrCreateAdminSession(adminId);
+
+    if (data === 'a:menu') {
+      session.mode = 'idle';
+      session.activeDialogId = null;
+      await this.inquiries.saveAdminSession(session);
+      await this.sendAdminMainMenu(chatId);
+      return;
+    }
+
+    if (data === 'a:help') {
+      await this.gateway.sendMessage(chatId, RECEPTION_ADMIN_HELP, {
+        replyMarkup: {
+          inline_keyboard: [
+            [{ text: 'Вернуться в главное меню', callback_data: 'a:menu' }],
+          ],
+        },
+      });
+      return;
+    }
+
+    if (data === 'a:search') {
+      session.mode = 'awaiting_search';
+      session.activeDialogId = null;
+      await this.inquiries.saveAdminSession(session);
+      await this.gateway.sendMessage(
+        chatId,
+        'Введите имя, телефон или номер заявки.',
+        {
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: '✖ Отмена', callback_data: 'a:cancel_input' }],
+              [{ text: '🏠 Главное меню', callback_data: 'a:menu' }],
+            ],
+          },
+        },
+      );
+      return;
+    }
+
+    if (data === 'a:cancel_input') {
+      const dialogId = session.activeDialogId;
+      session.mode = dialogId ? 'dialog' : 'idle';
+      await this.inquiries.saveAdminSession(session);
+      await this.gateway.sendMessage(chatId, 'Отменено.');
+      if (dialogId) {
+        await this.sendAdminInquiryCard(chatId, adminId, dialogId);
+      } else {
+        await this.sendAdminMainMenu(chatId);
+      }
+      return;
+    }
 
     if (data.startsWith('a:list:')) {
       const parts = data.split(':');
@@ -691,7 +910,7 @@ export class ReceptionUpdateHandler {
       const inquiryId = data.slice('a:open:'.length);
       const inquiry = await this.inquiries.findInquiryById(inquiryId);
       if (!inquiry) {
-        await this.gateway.sendMessage(chatId, 'Обращение не найдено.');
+        await this.gateway.sendMessage(chatId, 'Заявка не найдена.');
         return;
       }
       const dialog = await this.inquiries.ensureDialog(inquiry);
@@ -700,54 +919,188 @@ export class ReceptionUpdateHandler {
       await this.inquiries.saveAdminSession(session);
       if (inquiry.status === 'new') {
         await this.inquiries.setInquiryStatus(inquiry.id, 'active');
+        inquiry.status = 'active';
       }
-      await this.sendAdminDialogView(chatId, dialog.id);
+      await this.sendAdminInquiryCard(chatId, adminId, dialog.id);
       return;
     }
 
-    if (data === 'a:reply') {
-      if (!session.activeDialogId) {
+    if (data === 'a:reply' || data.startsWith('a:reply:')) {
+      const dialogId =
+        data.startsWith('a:reply:') && data.length > 'a:reply:'.length
+          ? data.slice('a:reply:'.length)
+          : session.activeDialogId;
+      if (!dialogId) {
         await this.gateway.sendMessage(
           chatId,
-          'Сначала откройте диалог. Контекст ответа не выбран.',
+          'Сначала откройте заявку. Контекст ответа не установлен.',
         );
         return;
       }
-      const dialog = await this.inquiries.findDialogById(session.activeDialogId);
+      const dialog = await this.inquiries.findDialogById(dialogId);
       if (!dialog || dialog.status !== 'open') {
         session.activeDialogId = null;
-        session.mode = 'list';
+        session.mode = 'idle';
         await this.inquiries.saveAdminSession(session);
-        await this.gateway.sendMessage(chatId, 'Диалог недоступен. Выберите снова.');
+        await this.gateway.sendMessage(chatId, 'Диалог недоступен. Выберите заявку снова.');
         return;
       }
+      session.activeDialogId = dialog.id;
       session.mode = 'awaiting_reply';
+      await this.inquiries.saveAdminSession(session);
+      const name = dialog.inquiry?.clientName || 'клиенту';
+      await this.gateway.sendMessage(
+        chatId,
+        [
+          `Вы отвечаете ${name} (заявка №${dialog.inquiry?.inquiryNumber ?? '—'}).`,
+          '',
+          'Напишите сообщение следующим сообщением. Оно будет отправлено именно этому клиенту.',
+        ].join('\n'),
+        {
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: '✖ Отменить ответ', callback_data: 'a:cancel_input' }],
+            ],
+          },
+        },
+      );
+      return;
+    }
+
+    if (data.startsWith('a:note:')) {
+      const dialogId = data.slice('a:note:'.length) || session.activeDialogId;
+      if (!dialogId) return;
+      const dialog = await this.inquiries.findDialogById(dialogId);
+      if (!dialog) {
+        await this.gateway.sendMessage(chatId, 'Заявка не найдена.');
+        return;
+      }
+      session.activeDialogId = dialog.id;
+      session.mode = 'awaiting_note';
       await this.inquiries.saveAdminSession(session);
       await this.gateway.sendMessage(
         chatId,
-        `✍️ Режим ответа: диалог #${dialog.inquiry?.inquiryNumber ?? '—'} — ${dialog.inquiry?.clientName ?? 'клиент'}.\nНапишите сообщение. Оно уйдёт только этому клиенту.`,
+        'Напишите заметку для себя и других администраторов. Клиент её не увидит.',
+        {
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: '✖ Отмена', callback_data: 'a:cancel_input' }],
+            ],
+          },
+        },
+      );
+      return;
+    }
+
+    if (data.startsWith('a:history:')) {
+      const dialogId = data.slice('a:history:'.length) || session.activeDialogId;
+      if (!dialogId) return;
+      session.activeDialogId = dialogId;
+      session.mode = 'dialog';
+      await this.inquiries.saveAdminSession(session);
+      await this.sendAdminFullHistory(chatId, adminId, dialogId);
+      return;
+    }
+
+    if (data.startsWith('a:status:') && !data.startsWith('a:status_set:')) {
+      const inquiryId = data.slice('a:status:'.length);
+      const inquiry = await this.inquiries.findInquiryById(inquiryId);
+      if (!inquiry) {
+        await this.gateway.sendMessage(chatId, 'Заявка не найдена.');
+        return;
+      }
+      await this.gateway.sendMessage(
+        chatId,
+        `Какой статус установить для заявки №${inquiry.inquiryNumber}?`,
+        {
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: '🆕 Новая', callback_data: `a:status_set:${inquiry.id}:new` }],
+              [{ text: '👀 В работе', callback_data: `a:status_set:${inquiry.id}:active` }],
+              [
+                {
+                  text: '⏳ Ждём ответа клиента',
+                  callback_data: `a:status_set:${inquiry.id}:awaiting_reply`,
+                },
+              ],
+              [
+                {
+                  text: '✅ Обработана',
+                  callback_data: `a:status_set:${inquiry.id}:closed`,
+                },
+              ],
+              [
+                {
+                  text: '⬅️ Назад к заявке',
+                  callback_data: `a:open:${inquiry.id}`,
+                },
+              ],
+            ],
+          },
+        },
+      );
+      return;
+    }
+
+    if (data.startsWith('a:status_set:')) {
+      const parts = data.split(':');
+      const inquiryId = parts[2];
+      const status = parts[3] as ReceptionInquiryStatus;
+      const allowed: ReceptionInquiryStatus[] = [
+        'new',
+        'active',
+        'awaiting_reply',
+        'closed',
+      ];
+      if (!inquiryId || !allowed.includes(status)) {
+        await this.gateway.sendMessage(chatId, 'Не удалось изменить статус.');
+        return;
+      }
+      const inquiry = await this.inquiries.findInquiryById(inquiryId);
+      if (!inquiry) {
+        await this.gateway.sendMessage(chatId, 'Заявка не найдена.');
+        return;
+      }
+      if (status === 'closed') {
+        const dialog = await this.inquiries.ensureDialog(inquiry);
+        await this.inquiries.closeDialog(dialog.id);
+      } else {
+        await this.inquiries.setInquiryStatus(inquiryId, status);
+        await this.inquiries.ensureDialog(inquiry);
+      }
+      const pretty = adminStatusLabel(status).replace(/^[^\s]+\s/, '');
+      await this.gateway.sendMessage(
+        chatId,
+        `Статус заявки №${inquiry.inquiryNumber} изменён на «${pretty}».`,
+        {
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: '📋 Открыть заявку', callback_data: `a:open:${inquiry.id}` }],
+              [{ text: '🏠 Главное меню', callback_data: 'a:menu' }],
+            ],
+          },
+        },
       );
       return;
     }
 
     if (data === 'a:card') {
       if (!session.activeDialogId) return;
-      const dialog = await this.inquiries.findDialogById(session.activeDialogId);
-      if (!dialog?.inquiry) return;
-      await this.gateway.sendMessage(
-        chatId,
-        this.inquiries.formatInquiryCard(dialog.inquiry),
-      );
+      await this.sendAdminInquiryCard(chatId, adminId, session.activeDialogId);
       return;
     }
 
     if (data === 'a:close') {
       if (!session.activeDialogId) return;
+      const dialog = await this.inquiries.findDialogById(session.activeDialogId);
       await this.inquiries.closeDialog(session.activeDialogId);
       session.activeDialogId = null;
       session.mode = 'list';
       await this.inquiries.saveAdminSession(session);
-      await this.gateway.sendMessage(chatId, 'Диалог закрыт.');
+      await this.gateway.sendMessage(
+        chatId,
+        `Статус заявки №${dialog?.inquiry?.inquiryNumber ?? '—'} изменён на «Обработана».`,
+      );
       await this.sendAdminInbox(chatId, session.listFilter, session.listPage);
       return;
     }
@@ -757,6 +1110,48 @@ export class ReceptionUpdateHandler {
       session.activeDialogId = null;
       await this.inquiries.saveAdminSession(session);
       await this.sendAdminInbox(chatId, session.listFilter, session.listPage);
+    }
+  }
+
+  private filterTitle(filter: string): string {
+    if (filter === 'new') return '📥 Новые заявки';
+    if (filter === 'awaiting_reply') return '⏳ Ждут моего ответа';
+    if (filter === 'closed') return '✅ Обработанные заявки';
+    if (filter === 'active') return '👀 В работе';
+    return '💬 Все обращения';
+  }
+
+  private async sendInquiryListCard(
+    chatId: string,
+    adminId: string,
+    inquiryId: string,
+  ): Promise<void> {
+    const inquiry = await this.inquiries.findInquiryById(inquiryId);
+    if (!inquiry) return;
+    const dialog = await this.inquiries.ensureDialog(inquiry);
+    const sent = await this.gateway.sendMessage(
+      chatId,
+      this.inquiries.formatInquiryListItem(inquiry),
+      {
+        replyMarkup: {
+          inline_keyboard: [
+            [
+              {
+                text: 'Открыть заявку',
+                callback_data: `a:open:${inquiry.id}`,
+              },
+            ],
+          ],
+        },
+      },
+    );
+    const sentId = this.extractSentMessageId(sent);
+    if (sentId != null) {
+      await this.inquiries.rememberAdminMessageRef({
+        adminTelegramId: adminId,
+        telegramMessageId: sentId,
+        dialogId: dialog.id,
+      });
     }
   }
 
@@ -771,125 +1166,158 @@ export class ReceptionUpdateHandler {
       pageSize: PAGE_SIZE,
     });
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-    const safePage = Math.min(page, pages - 1);
-    const header = [
-      '📥 Longhua Reception — входящие',
-      `Фильтр: ${filter} · стр. ${safePage + 1}/${pages} · всего ${total}`,
-    ].join('\n');
-
-    const keyboard: Array<Array<{ text: string; callback_data: string }>> = [
-      [
-        { text: 'Новые', callback_data: 'a:list:new:0' },
-        { text: 'Активные', callback_data: 'a:list:active:0' },
-      ],
-      [
-        { text: 'Ждут ответа', callback_data: 'a:list:awaiting_reply:0' },
-        { text: 'Закрытые', callback_data: 'a:list:closed:0' },
-      ],
-      [{ text: 'Все', callback_data: 'a:list:all:0' }],
-    ];
+    const safePage = Math.min(Math.max(0, page), pages - 1);
+    const emptyText =
+      RECEPTION_ADMIN_EMPTY[filter as keyof typeof RECEPTION_ADMIN_EMPTY] ||
+      RECEPTION_ADMIN_EMPTY.all;
 
     if (rows.length === 0) {
-      await this.gateway.sendMessage(chatId, `${header}\n\nПока пусто.`, {
-        replyMarkup: { inline_keyboard: keyboard },
-      });
-      return;
-    }
-
-    for (const inquiry of rows) {
-      const dialog = await this.inquiries.ensureDialog(inquiry);
-      const sent = await this.gateway.sendMessage(
+      await this.gateway.sendMessage(
         chatId,
-        this.inquiries.formatInquiryCard(inquiry),
+        `${this.filterTitle(filter)}\n\n${emptyText}`,
         {
           replyMarkup: {
-            inline_keyboard: [
-              [
-                {
-                  text: 'Открыть диалог',
-                  callback_data: `a:open:${inquiry.id}`,
-                },
-              ],
-            ],
+            inline_keyboard: [[{ text: '🏠 Главное меню', callback_data: 'a:menu' }]],
           },
         },
       );
-      const sentId = this.extractSentMessageId(sent);
-      if (sentId != null) {
-        await this.inquiries.rememberAdminMessageRef({
-          adminTelegramId: chatId,
-          telegramMessageId: sentId,
-          dialogId: dialog.id,
-        });
-      }
+      return;
+    }
+
+    await this.gateway.sendMessage(
+      chatId,
+      `${this.filterTitle(filter)}\nПоказано ${rows.length} из ${total} · страница ${safePage + 1} из ${pages}`,
+    );
+
+    for (const inquiry of rows) {
+      await this.sendInquiryListCard(chatId, chatId, inquiry.id);
     }
 
     const nav: Array<{ text: string; callback_data: string }> = [];
     if (safePage > 0) {
       nav.push({
-        text: '← Пред.',
+        text: '⬅️ Назад',
         callback_data: `a:list:${filter}:${safePage - 1}`,
       });
     }
     if (safePage + 1 < pages) {
       nav.push({
-        text: 'След. →',
+        text: '➡️ Следующие заявки',
         callback_data: `a:list:${filter}:${safePage + 1}`,
       });
     }
-    await this.gateway.sendMessage(chatId, 'Навигация:', {
+    await this.gateway.sendMessage(chatId, 'Куда дальше?', {
       replyMarkup: {
-        inline_keyboard: [nav.length ? nav : [{ text: 'Обновить', callback_data: `a:list:${filter}:0` }], ...keyboard],
+        inline_keyboard: [
+          ...(nav.length ? [nav] : []),
+          [{ text: '🏠 Главное меню', callback_data: 'a:menu' }],
+        ],
       },
     });
   }
 
-  private async sendAdminDialogView(chatId: string, dialogId: string): Promise<void> {
+  private inquiryActionKeyboard(inquiryId: string, dialogId: string) {
+    return {
+      inline_keyboard: [
+        [{ text: '💬 Написать клиенту', callback_data: `a:reply:${dialogId}` }],
+        [{ text: '📋 Изменить статус', callback_data: `a:status:${inquiryId}` }],
+        [{ text: '📝 Добавить заметку', callback_data: `a:note:${dialogId}` }],
+        [{ text: '📜 История переписки', callback_data: `a:history:${dialogId}` }],
+        [{ text: '⬅️ Назад к заявкам', callback_data: 'a:back' }],
+        [{ text: '🏠 Главное меню', callback_data: 'a:menu' }],
+      ],
+    };
+  }
+
+  private async sendAdminInquiryCard(
+    chatId: string,
+    adminId: string,
+    dialogId: string,
+  ): Promise<void> {
     const dialog = await this.inquiries.findDialogById(dialogId);
     if (!dialog?.inquiry) {
-      await this.gateway.sendMessage(chatId, 'Диалог не найден.');
+      await this.gateway.sendMessage(chatId, 'Заявка не найдена.');
       return;
     }
-    const messages = await this.inquiries.listDialogMessages(dialogId, 15);
-    const history = messages
-      .map((row) => {
-        const who =
-          row.direction === 'inbound_client'
-            ? 'Клиент'
-            : row.direction === 'outbound_admin'
-              ? 'Админ'
-              : 'Система';
-        return `${who}: ${row.text || `[${row.contentType}]`}`;
-      })
-      .join('\n');
-
+    const inquiry = dialog.inquiry;
     const sent = await this.gateway.sendMessage(
       chatId,
-      [
-        `💬 Диалог #${dialog.inquiry.inquiryNumber} — ${dialog.inquiry.clientName}`,
-        '',
-        history || 'Сообщений пока нет.',
-      ].join('\n'),
+      this.inquiries.formatInquiryCard(inquiry),
       {
-        replyMarkup: {
-          inline_keyboard: [
-            [{ text: 'Ответить', callback_data: 'a:reply' }],
-            [{ text: 'Анкету', callback_data: 'a:card' }],
-            [
-              { text: 'Назад к обращениям', callback_data: 'a:back' },
-              { text: 'Закрыть диалог', callback_data: 'a:close' },
-            ],
-          ],
-        },
+        replyMarkup: this.inquiryActionKeyboard(inquiry.id, dialog.id),
       },
     );
     const sentId = this.extractSentMessageId(sent);
     if (sentId != null) {
       await this.inquiries.rememberAdminMessageRef({
-        adminTelegramId: chatId,
+        adminTelegramId: adminId,
         telegramMessageId: sentId,
         dialogId,
       });
+    }
+
+    await this.sendAdminFullHistory(chatId, adminId, dialogId, {
+      withActions: false,
+      header: '📜 История переписки с клиентом:',
+    });
+  }
+
+  private chunkTelegramText(text: string, maxLen = 3500): string[] {
+    if (text.length <= maxLen) return [text];
+    const parts: string[] = [];
+    let rest = text;
+    while (rest.length > maxLen) {
+      let cut = rest.lastIndexOf('\n', maxLen);
+      if (cut < maxLen * 0.5) cut = maxLen;
+      parts.push(rest.slice(0, cut));
+      rest = rest.slice(cut).replace(/^\n+/, '');
+    }
+    if (rest) parts.push(rest);
+    return parts;
+  }
+
+  private async sendAdminFullHistory(
+    chatId: string,
+    adminId: string,
+    dialogId: string,
+    options?: { withActions?: boolean; header?: string },
+  ): Promise<void> {
+    const dialog = await this.inquiries.findDialogById(dialogId);
+    if (!dialog?.inquiry) {
+      await this.gateway.sendMessage(chatId, 'История недоступна.');
+      return;
+    }
+    const messages = await this.inquiries.listAllDialogMessages(dialogId);
+    const body =
+      messages.length === 0
+        ? 'Пока сообщений нет.'
+        : messages.map((row) => this.inquiries.formatHistoryLine(row)).join('\n');
+    const header =
+      options?.header ??
+      `📜 История переписки · заявка №${dialog.inquiry.inquiryNumber} · ${dialog.inquiry.clientName}`;
+    const chunks = this.chunkTelegramText(`${header}\n\n${body}`);
+    for (let i = 0; i < chunks.length; i += 1) {
+      const isLast = i === chunks.length - 1;
+      const sent = await this.gateway.sendMessage(
+        chatId,
+        chunks[i],
+        isLast && options?.withActions !== false
+          ? {
+              replyMarkup: this.inquiryActionKeyboard(
+                dialog.inquiry.id,
+                dialog.id,
+              ),
+            }
+          : undefined,
+      );
+      const sentId = this.extractSentMessageId(sent);
+      if (sentId != null) {
+        await this.inquiries.rememberAdminMessageRef({
+          adminTelegramId: adminId,
+          telegramMessageId: sentId,
+          dialogId,
+        });
+      }
     }
   }
 
@@ -900,12 +1328,13 @@ export class ReceptionUpdateHandler {
     for (const adminId of this.adminIds()) {
       const sent = await this.gateway.sendMessage(
         adminId,
-        `🆕 Новая заявка\n\n${this.inquiries.formatInquiryCard(inquiry)}`,
+        `🆕 Новая заявка\n\n${this.inquiries.formatInquiryListItem(inquiry)}`,
         {
           replyMarkup: {
             inline_keyboard: [
-              [{ text: 'Открыть диалог', callback_data: `a:open:${inquiry.id}` }],
-              [{ text: 'Все новые', callback_data: 'a:list:new:0' }],
+              [{ text: 'Открыть заявку', callback_data: `a:open:${inquiry.id}` }],
+              [{ text: '📥 Новые заявки', callback_data: 'a:list:new:0' }],
+              [{ text: '🏠 Главное меню', callback_data: 'a:menu' }],
             ],
           },
         },
@@ -924,17 +1353,43 @@ export class ReceptionUpdateHandler {
   private async notifyAdminsNewClientMessage(
     dialogId: string,
     contentType: string,
+    previewText?: string | null,
   ): Promise<void> {
     const dialog = await this.inquiries.findDialogById(dialogId);
     if (!dialog?.inquiry) return;
+    const name = dialog.inquiry.clientName || 'клиента';
+    const first = this.firstName(name);
+    const preview =
+      previewText?.trim() ||
+      (contentType === 'text' ? '' : `[${contentType}]`);
     for (const adminId of this.adminIds()) {
       const sent = await this.gateway.sendMessage(
         adminId,
-        `💬 Новое сообщение в #${dialog.inquiry.inquiryNumber} (${dialog.inquiry.clientName}) · ${contentType}`,
+        [
+          `💬 Новое сообщение от ${name}`,
+          '',
+          `Заявка №${dialog.inquiry.inquiryNumber}`,
+          '',
+          'Сообщение:',
+          preview || '—',
+          '',
+          'Нажмите кнопку ниже, чтобы ответить.',
+        ].join('\n'),
         {
           replyMarkup: {
             inline_keyboard: [
-              [{ text: 'Открыть диалог', callback_data: `a:open:${dialog.inquiry.id}` }],
+              [
+                {
+                  text: `Ответить ${first}`,
+                  callback_data: `a:reply:${dialog.id}`,
+                },
+              ],
+              [
+                {
+                  text: 'Открыть заявку',
+                  callback_data: `a:open:${dialog.inquiry.id}`,
+                },
+              ],
             ],
           },
         },

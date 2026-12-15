@@ -16,6 +16,10 @@ import {
   TYPE_OPTIONS,
   labelFor,
 } from './reception-copy';
+import {
+  adminStatusLabel,
+  displayOrDash,
+} from './reception-admin-copy';
 
 @Injectable()
 export class ReceptionInquiryService {
@@ -256,6 +260,77 @@ export class ReceptionInquiryService {
     return rows.reverse();
   }
 
+  /** Full chronological history for admin reopen (no silent truncation). */
+  async listAllDialogMessages(
+    dialogId: string,
+  ): Promise<ReceptionMessageEntity[]> {
+    return this.messageRepo.find({
+      where: { dialogId },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  async countInquiriesByFilter(
+    filter: string,
+  ): Promise<number> {
+    const where =
+      filter === 'all'
+        ? {}
+        : filter === 'active'
+          ? { status: In(['active', 'awaiting_reply'] as const) }
+          : filter === 'awaiting_reply'
+            ? { status: 'awaiting_reply' as const }
+            : filter === 'closed'
+              ? { status: 'closed' as const }
+              : { status: 'new' as const };
+    return this.inquiryRepo.count({ where });
+  }
+
+  async countMenuBadges(): Promise<{ newCount: number; awaitingCount: number }> {
+    const [newCount, awaitingCount] = await Promise.all([
+      this.countInquiriesByFilter('new'),
+      this.countInquiriesByFilter('awaiting_reply'),
+    ]);
+    return { newCount, awaitingCount };
+  }
+
+  async searchInquiries(
+    query: string,
+    limit = 10,
+  ): Promise<ReceptionInquiryEntity[]> {
+    const q = query.trim();
+    if (!q) return [];
+    const qb = this.inquiryRepo
+      .createQueryBuilder('i')
+      .orderBy('i.created_at', 'DESC')
+      .take(limit);
+
+    const asNumber = Number(q.replace(/^#/, ''));
+    if (Number.isFinite(asNumber) && /^\d+$/.test(q.replace(/^#/, ''))) {
+      qb.where('i.inquiry_number = :num', { num: asNumber });
+    } else {
+      qb.where(
+        `(i.client_name ILIKE :like OR COALESCE(i.phone, '') ILIKE :like OR COALESCE(i.telegram_username, '') ILIKE :like)`,
+        { like: `%${q}%` },
+      );
+    }
+    return qb.getMany();
+  }
+
+  async addAdminNote(params: {
+    dialogId: string;
+    adminTelegramId: string;
+    text: string;
+  }): Promise<ReceptionMessageEntity> {
+    return this.addMessage({
+      dialogId: params.dialogId,
+      direction: 'system',
+      contentType: 'admin_note',
+      text: `📝 Заметка: ${params.text.trim()}`,
+      senderTelegramId: params.adminTelegramId,
+    });
+  }
+
   async setInquiryStatus(
     inquiryId: string,
     status: ReceptionInquiryEntity['status'],
@@ -326,23 +401,60 @@ export class ReceptionInquiryService {
       });
   }
 
-  formatInquiryCard(inquiry: ReceptionInquiryEntity): string {
-    const when = inquiry.createdAt
-      ? new Date(inquiry.createdAt).toLocaleString('ru-RU', {
-          timeZone: 'Europe/Minsk',
-        })
-      : '—';
+  formatInquiryListItem(inquiry: ReceptionInquiryEntity): string {
+    const username = inquiry.telegramUsername
+      ? `@${inquiry.telegramUsername.replace(/^@/, '')}`
+      : null;
     return [
-      `📩 Обращение #${inquiry.inquiryNumber}`,
-      `Имя: ${inquiry.clientName}`,
-      `Контакт: ${inquiry.phone || 'не указан'}`,
-      `Уровень: ${labelFor(LEVEL_OPTIONS, inquiry.chineseLevel)}`,
-      `Формат: ${labelFor(FORMAT_OPTIONS, inquiry.lessonFormat)}`,
-      `Тип: ${labelFor(TYPE_OPTIONS, inquiry.lessonType)}`,
-      `Комментарий: ${inquiry.comment || '—'}`,
-      `Источник: ${inquiry.source}${inquiry.sourceRef ? ` (${inquiry.sourceRef})` : ''}`,
-      `Статус: ${inquiry.status}`,
-      `Когда: ${when}`,
+      `Заявка №${inquiry.inquiryNumber}`,
+      '',
+      `👤 ${displayOrDash(inquiry.clientName)}`,
+      `📚 ${labelFor(LEVEL_OPTIONS, inquiry.chineseLevel)}`,
+      `🏫 Формат: ${labelFor(FORMAT_OPTIONS, inquiry.lessonFormat)}`,
+      `👥 Занятия: ${labelFor(TYPE_OPTIONS, inquiry.lessonType)}`,
+      username ? `📱 Контакт: Telegram ${username}` : `📱 Контакт: ${displayOrDash(inquiry.phone)}`,
+      `${adminStatusLabel(inquiry.status)}`,
     ].join('\n');
+  }
+
+  formatInquiryCard(inquiry: ReceptionInquiryEntity): string {
+    const username = inquiry.telegramUsername
+      ? `@${inquiry.telegramUsername.replace(/^@/, '')}`
+      : 'Не указано';
+    return [
+      `Заявка №${inquiry.inquiryNumber}`,
+      '',
+      `👤 Имя: ${displayOrDash(inquiry.clientName)}`,
+      `📞 Телефон: ${displayOrDash(inquiry.phone)}`,
+      `💬 Telegram: ${username}`,
+      `📚 Уровень китайского: ${labelFor(LEVEL_OPTIONS, inquiry.chineseLevel)}`,
+      `🏫 Формат: ${labelFor(FORMAT_OPTIONS, inquiry.lessonFormat)}`,
+      `👥 Тип занятий: ${labelFor(TYPE_OPTIONS, inquiry.lessonType)}`,
+      `📝 Пожелания: ${displayOrDash(inquiry.comment)}`,
+      '',
+      `Статус: ${adminStatusLabel(inquiry.status)}.`,
+    ].join('\n');
+  }
+
+  formatHistoryLine(row: ReceptionMessageEntity): string {
+    const when = row.createdAt
+      ? new Date(row.createdAt).toLocaleString('ru-RU', {
+          timeZone: 'Europe/Minsk',
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '';
+    if (row.contentType === 'admin_note' || (row.text || '').startsWith('📝 Заметка:')) {
+      return `${when} · 📝 ${row.text || 'Заметка'}`;
+    }
+    const who =
+      row.direction === 'inbound_client'
+        ? 'Клиент'
+        : row.direction === 'outbound_admin'
+          ? 'Админ'
+          : 'Система';
+    return `${when} · ${who}: ${row.text || `[${row.contentType}]`}`;
   }
 }

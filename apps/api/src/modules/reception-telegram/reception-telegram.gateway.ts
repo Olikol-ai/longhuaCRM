@@ -134,29 +134,42 @@ export class ReceptionTelegramGateway {
     return this.call('setMyCommands', { commands });
   }
 
-  /** Welcome logo from CRM brand assets (does not change CRM bot profile). */
+  /**
+   * Welcome art for Reception bot /start (client + admin).
+   * Prefer brand welcome JPG; fall back to CRM icon PNG; then caption-only text.
+   */
   async sendWelcomePhoto(chatId: string | number, caption: string): Promise<ReceptionApiResult> {
     const botToken = this.getBotToken();
     if (!botToken) {
       return { ok: false, error: 'LONGHUA_RECEPTION_BOT_TOKEN not set' };
     }
     const candidates = [
+      join(process.cwd(), 'public/brand/reception-welcome.jpg'),
+      join(process.cwd(), '../../public/brand/reception-welcome.jpg'),
+      join(__dirname, '../../../../../public/brand/reception-welcome.jpg'),
+      join(process.cwd(), 'assets/reception/reception-welcome.jpg'),
+      join(__dirname, '../../../assets/reception/reception-welcome.jpg'),
+      '/opt/longhuaCRM/public/brand/reception-welcome.jpg',
+      '/opt/longhuaCRM/apps/api/assets/reception/reception-welcome.jpg',
       join(process.cwd(), 'public/icons/icon-512.png'),
-      join(process.cwd(), '../../public/icons/icon-512.png'),
-      join(__dirname, '../../../../../public/icons/icon-512.png'),
       '/opt/longhuaCRM/public/icons/icon-512.png',
     ];
-    const logoPath = candidates.find((path) => existsSync(path));
-    if (!logoPath) {
+    const imagePath = candidates.find((path) => existsSync(path));
+    if (!imagePath) {
       return this.sendMessage(chatId, caption);
     }
+
+    const isJpeg = imagePath.toLowerCase().endsWith('.jpg') || imagePath.toLowerCase().endsWith('.jpeg');
+    const filename = isJpeg ? 'reception-welcome.jpg' : 'longhua-logo.png';
+    const mime = isJpeg ? 'image/jpeg' : 'image/png';
 
     try {
       const form = new FormData();
       form.append('chat_id', String(chatId));
-      form.append('caption', caption);
-      const blob = await this.fileToBlob(logoPath);
-      form.append('photo', blob, 'longhua-logo.png');
+      // Telegram caption limit is 1024; keep welcome short.
+      form.append('caption', caption.slice(0, 1024));
+      const blob = await this.fileToBlob(imagePath, mime);
+      form.append('photo', blob, filename);
       const res = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
         method: 'POST',
         body: form,
@@ -169,12 +182,12 @@ export class ReceptionTelegramGateway {
     }
   }
 
-  private async fileToBlob(path: string): Promise<Blob> {
+  private async fileToBlob(path: string, mimeType: string): Promise<Blob> {
     const stream = createReadStream(path);
     const chunks: Buffer[] = [];
     for await (const chunk of stream) {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
-    return new Blob([Buffer.concat(chunks)], { type: 'image/png' });
+    return new Blob([Buffer.concat(chunks)], { type: mimeType });
   }
 }

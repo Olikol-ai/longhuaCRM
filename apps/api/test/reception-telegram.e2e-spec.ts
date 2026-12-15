@@ -298,6 +298,76 @@ describe('Longhua Reception Telegram (e2e, longhua_e2e only)', () => {
     ).toBe(true);
   });
 
+  it('shows admin main menu with counters on /start', async () => {
+    await adminText('/start');
+    expect(
+      sent.some(
+        (m) =>
+          m.chatId === ADMIN_ID &&
+          m.text.includes('рабочий кабинет LONGHUA'),
+      ),
+    ).toBe(true);
+    expect(
+      sent.some(
+        (m) =>
+          m.chatId === ADMIN_ID &&
+          typeof m.replyMarkup === 'object' &&
+          JSON.stringify(m.replyMarkup).includes('a:list:new:0'),
+      ),
+    ).toBe(true);
+  });
+
+  it('opens inquiry with full history after reopen', async () => {
+    const clientId = nextClient();
+    const inquiry = await fillForm(clientId, 'История');
+    await adminCallback(`a:open:${inquiry.id}`);
+    await adminCallback('a:reply');
+    await adminText('Первый ответ админа');
+    await clientText(clientId, 'Ответ клиента в истории');
+
+    sent.length = 0;
+    await adminCallback(`a:open:${inquiry.id}`);
+    const historyBlob = sent
+      .filter((m) => m.chatId === ADMIN_ID)
+      .map((m) => m.text)
+      .join('\n');
+    expect(historyBlob).toContain('История переписки');
+    expect(historyBlob).toContain('Первый ответ админа');
+    expect(historyBlob).toContain('Ответ клиента в истории');
+  });
+
+  it('keeps admin notes internal and searchable by name', async () => {
+    const clientId = nextClient();
+    const inquiry = await fillForm(clientId, 'ЗаметкаКлиент');
+    await adminCallback(`a:open:${inquiry.id}`);
+    const dialog = await dialogRepo.findOneByOrFail({ inquiryId: inquiry.id });
+    await adminCallback(`a:note:${dialog.id}`);
+    await adminText('Позвонить после 18:00');
+
+    const notes = await messageRepo.find({
+      where: { dialogId: dialog.id, contentType: 'admin_note' },
+    });
+    expect(notes.some((n) => (n.text || '').includes('Позвонить после 18:00'))).toBe(
+      true,
+    );
+    expect(
+      sent.some(
+        (m) => m.chatId === clientId && (m.text || '').includes('Позвонить после 18:00'),
+      ),
+    ).toBe(false);
+
+    sent.length = 0;
+    await adminCallback('a:search');
+    await adminText('ЗаметкаКлиент');
+    expect(
+      sent.some(
+        (m) =>
+          m.chatId === ADMIN_ID &&
+          m.text.includes(`Заявка №${inquiry.inquiryNumber}`),
+      ),
+    ).toBe(true);
+  });
+
   it('rejects admin callbacks for non-admin users', async () => {
     const clientId = nextClient();
     const inquiry = await fillForm(clientId, 'Обычный');

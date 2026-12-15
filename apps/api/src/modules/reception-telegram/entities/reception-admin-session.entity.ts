@@ -20,7 +20,7 @@ export class ReceptionAdminSessionEntity {
   @JoinColumn({ name: 'active_dialog_id' })
   activeDialog?: ReceptionDialogEntity | null;
 
-  /** idle | list | dialog | awaiting_reply */
+  /** idle | list | dialog | awaiting_reply | awaiting_note | awaiting_search */
   @Column({ type: 'varchar', length: 64, default: 'idle' })
   mode!: string;
 
