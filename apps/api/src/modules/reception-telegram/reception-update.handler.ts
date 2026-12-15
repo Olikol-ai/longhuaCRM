@@ -5,6 +5,7 @@ import { ReceptionTelegramGateway } from './reception-telegram.gateway';
 import {
   FORMAT_OPTIONS,
   LEVEL_OPTIONS,
+  RECEPTION_FORM_SUCCESS,
   RECEPTION_MENU_CLIENT,
   RECEPTION_SOURCE_DEFAULT,
   RECEPTION_SOURCE_YANDEX,
@@ -403,10 +404,12 @@ export class ReceptionUpdateHandler {
     await this.gateway.sendMessage(
       chatId,
       [
-        `✅ Спасибо! Заявка #${inquiry.inquiryNumber} получена.`,
-        'Администратор Longhua свяжется с вами.',
+        RECEPTION_FORM_SUCCESS.replace(
+          'Заявка получена.',
+          `Заявка #${inquiry.inquiryNumber} получена.`,
+        ),
         '',
-        'Можете написать сюда сообщение — оно попадёт в ту же переписку.',
+        'Можете написать сюда сообщение — оно попадёт в ту же переписку с администратором студии.',
       ].join('\n'),
       { replyMarkup: { remove_keyboard: true } },
     );

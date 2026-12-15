@@ -1,4 +1,5 @@
-export const RECEPTION_SOURCE_DEFAULT = 'Telegram Reception';
+/** Internal CRM source label (not shown as bot display name). */
+export const RECEPTION_SOURCE_DEFAULT = 'Telegram LONGHUA';
 export const RECEPTION_SOURCE_YANDEX = 'Yandex Maps';
 
 export const LEVEL_OPTIONS = [
@@ -27,11 +28,22 @@ export function labelFor(
   return options.find((row) => row.id === id)?.label ?? id ?? '—';
 }
 
+/** Public Telegram profile fields (Bot API setMy*). */
+export const RECEPTION_BOT_DISPLAY_NAME = 'Языковая студия LONGHUA';
+export const RECEPTION_BOT_DESCRIPTION =
+  'Официальный бот языковой студии LONGHUA. Оставьте заявку на обучение китайскому языку, расскажите о своих пожеланиях и свяжитесь с администратором студии.';
+export const RECEPTION_BOT_SHORT_DESCRIPTION =
+  'Официальный бот языковой студии LONGHUA — заявки и связь с администратором.';
+
 export const RECEPTION_WELCOME = [
-  'Здравствуйте! Это Longhua Reception 🇨🇳',
+  'Здравствуйте! Это официальный бот языковой студии LONGHUA 🇨🇳',
   '',
-  'Мы поможем подобрать формат изучения китайского языка.',
-  'Ответьте на несколько коротких вопросов — заявка попадёт к администратору.',
+  'Оставьте заявку на обучение китайскому языку, расскажите о своих пожеланиях — мы передадим её администратору студии.',
+].join('\n');
+
+export const RECEPTION_FORM_SUCCESS = [
+  '✅ Спасибо! Заявка получена.',
+  'Администратор языковой студии LONGHUA свяжется с вами.',
 ].join('\n');
 
 export const RECEPTION_MENU_CLIENT = {

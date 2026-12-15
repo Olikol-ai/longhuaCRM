@@ -5,6 +5,11 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import {
+  RECEPTION_BOT_DESCRIPTION,
+  RECEPTION_BOT_DISPLAY_NAME,
+  RECEPTION_BOT_SHORT_DESCRIPTION,
+} from './reception-copy';
 import { ReceptionTelegramGateway } from './reception-telegram.gateway';
 import { ReceptionUpdateHandler } from './reception-update.handler';
 
@@ -31,12 +36,13 @@ export class ReceptionTelegramLifecycleService
     }
     if (!this.gateway.isConfigured()) {
       this.logger.warn(
-        'Longhua Reception bot token is not set — reception bot idle; CRM Telegram bot unaffected',
+        'LONGHUA studio bot token is not set — studio bot idle; CRM Telegram bot unaffected',
       );
       return;
     }
 
     const mode = this.config.get<string>('receptionTelegram.mode') ?? 'webhook';
+    await this.syncPublicProfile();
     await this.gateway.setMyCommands([
       { command: 'start', description: 'Начать / заявка' },
       { command: 'inbox', description: 'Входящие (только администратор)' },
@@ -73,6 +79,30 @@ export class ReceptionTelegramLifecycleService
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
+    }
+  }
+
+  /** Best-effort Bot API profile sync (name / description / short description). */
+  private async syncPublicProfile(): Promise<void> {
+    const steps: Array<[string, Promise<{ ok?: boolean; description?: string; error?: string }>]> = [
+      ['setMyName', this.gateway.setMyName(RECEPTION_BOT_DISPLAY_NAME)],
+      ['setMyDescription', this.gateway.setMyDescription(RECEPTION_BOT_DESCRIPTION)],
+      [
+        'setMyShortDescription',
+        this.gateway.setMyShortDescription(RECEPTION_BOT_SHORT_DESCRIPTION),
+      ],
+    ];
+    for (const [method, promise] of steps) {
+      try {
+        const result = await promise;
+        if (!result.ok) {
+          this.logger.warn(
+            `Reception ${method} failed: ${result.error || result.description || 'unknown'}`,
+          );
+        }
+      } catch (error) {
+        this.logger.warn(`Reception ${method} error: ${(error as Error).message}`);
+      }
     }
   }
 

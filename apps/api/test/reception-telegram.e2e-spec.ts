@@ -176,11 +176,11 @@ describe('Longhua Reception Telegram (e2e, longhua_e2e only)', () => {
     return inquiry;
   }
 
-  it('submits questionnaire and stores Telegram Reception source', async () => {
+  it('submits questionnaire and stores Telegram LONGHUA source', async () => {
     const clientId = nextClient();
     const inquiry = await fillForm(clientId, 'Анна');
     expect(inquiry.clientName).toBe('Анна');
-    expect(inquiry.source).toBe('Telegram Reception');
+    expect(inquiry.source).toBe('Telegram LONGHUA');
     expect(inquiry.status).toBe('new');
     expect(inquiry.inquiryNumber).toBeGreaterThanOrEqual(1001);
     expect(sent.some((m) => m.chatId === ADMIN_ID && m.text.includes('Новая заявка'))).toBe(

@@ -134,6 +134,30 @@ export class ReceptionTelegramGateway {
     return this.call('setMyCommands', { commands });
   }
 
+  setMyName(name: string): Promise<ReceptionApiResult> {
+    return this.call('setMyName', { name });
+  }
+
+  getMyName(): Promise<ReceptionApiResult> {
+    return this.call('getMyName');
+  }
+
+  setMyDescription(description: string): Promise<ReceptionApiResult> {
+    return this.call('setMyDescription', { description });
+  }
+
+  getMyDescription(): Promise<ReceptionApiResult> {
+    return this.call('getMyDescription');
+  }
+
+  setMyShortDescription(shortDescription: string): Promise<ReceptionApiResult> {
+    return this.call('setMyShortDescription', { short_description: shortDescription });
+  }
+
+  getMyShortDescription(): Promise<ReceptionApiResult> {
+    return this.call('getMyShortDescription');
+  }
+
   /**
    * Welcome art for Reception bot /start (client + admin).
    * Prefer brand welcome JPG; fall back to CRM icon PNG; then caption-only text.

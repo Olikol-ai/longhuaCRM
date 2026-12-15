@@ -51,7 +51,7 @@ export class ReceptionInquiryEntity {
   @Column({ type: 'text', nullable: true })
   comment!: string | null;
 
-  @Column({ type: 'varchar', length: 128, default: 'Telegram Reception' })
+  @Column({ type: 'varchar', length: 128, default: 'Telegram LONGHUA' })
   source!: string;
 
   @Column({ name: 'source_ref', type: 'varchar', length: 255, nullable: true })
