@@ -7,7 +7,7 @@ import StatCard from '@/components/dashboard/StatCard';
 import { resolveLessonStudentLabel } from '@/lib/studentLabels';
 import { filterLessonsWithinNext48Hours } from '@/lib/teacherUpcomingLessons';
 import {
-  computeCompletedLessonsMonthStats,
+  buildCompletedLessonsMonthStats,
   formatCompletedMonthComparison,
 } from '@/lib/completedLessonsMonthStats';
 import { BookOpen, CheckCircle2, Clock, Loader2, Users } from 'lucide-react';
@@ -87,7 +87,10 @@ export default function TutorDashboard() {
     ?? ((stats?.teaching_minutes ?? stats?.teachingMinutes ?? 0) / 60).toFixed(1);
 
   const completedMonth = formatCompletedMonthComparison(
-    computeCompletedLessonsMonthStats(lessons),
+    buildCompletedLessonsMonthStats(
+      stats?.monthly_lessons_count ?? stats?.monthlyLessonsCount ?? 0,
+      stats?.previous_monthly_lessons_count ?? stats?.previousMonthlyLessonsCount ?? 0,
+    ),
   );
 
   return (

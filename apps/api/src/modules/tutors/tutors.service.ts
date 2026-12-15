@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto';
 import { FindOptionsWhere, In, Not, Repository } from 'typeorm';
 import { TutorAccessService } from '../../common/access/tutor-access.service';
 import { TutorStudentAccessService } from '../../common/access/tutor-student-access.service';
+import { calendarMonthBounds } from '../../common/time/calendar-month-bounds';
 import { JwtPayload } from '../auth/auth.service';
 import { ChatMembershipSyncService } from '../chats/services/chat-membership-sync.service';
 import { LessonEntity } from '../lessons/entities/lesson.entity';
@@ -52,6 +53,8 @@ export type TutorStats = {
   upcomingLessonsCount: number;
   /** Completed lessons in the current calendar month. */
   monthlyLessonsCount: number;
+  /** Completed lessons in the previous calendar month. */
+  previousMonthlyLessonsCount: number;
   monthlyTeachingMinutes: number;
   monthlyTeachingHours: number;
   lastActivityAt: string | null;
@@ -716,11 +719,15 @@ export class TutorsService {
       0,
     );
 
-    const now = new Date();
-    const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const monthlyCompleted = completed.filter((l) =>
-      String(l.date || '').startsWith(monthPrefix),
-    );
+    const bounds = calendarMonthBounds(new Date());
+    const monthlyCompleted = completed.filter((l) => {
+      const date = String(l.date || '');
+      return date >= bounds.currentStart && date < bounds.currentEndExclusive;
+    });
+    const previousMonthlyCompleted = completed.filter((l) => {
+      const date = String(l.date || '');
+      return date >= bounds.previousStart && date < bounds.previousEndExclusive;
+    });
     const monthlyTeachingMinutes = monthlyCompleted.reduce(
       (sum, l) => sum + Number(l.duration ?? 60),
       0,
@@ -760,6 +767,7 @@ export class TutorsService {
       teachingHours: Math.round((teachingMinutes / 60) * 10) / 10,
       upcomingLessonsCount: upcoming.length,
       monthlyLessonsCount: monthlyCompleted.length,
+      previousMonthlyLessonsCount: previousMonthlyCompleted.length,
       monthlyTeachingMinutes,
       monthlyTeachingHours: Math.round((monthlyTeachingMinutes / 60) * 10) / 10,
       lastActivityAt,

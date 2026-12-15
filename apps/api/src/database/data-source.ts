@@ -98,6 +98,7 @@ import { StudentIsArchived1747500000000 } from './migrations/1747500000000-Stude
 import { AssessmentExamPartDescription1747600000000 } from './migrations/1747600000000-AssessmentExamPartDescription';
 import { AssignmentExtraAttempts1747700000000 } from './migrations/1747700000000-AssignmentExtraAttempts';
 import { AssignmentLearnerAttemptQuotas1747800000000 } from './migrations/1747800000000-AssignmentLearnerAttemptQuotas';
+import { AuditSecurityPerfIndexes1747900000000 } from './migrations/1747900000000-AuditSecurityPerfIndexes';
 
 export default new DataSource({
   ...getDatabaseDataSourceOptions(),
@@ -199,6 +200,7 @@ export default new DataSource({
     AssessmentExamPartDescription1747600000000,
     AssignmentExtraAttempts1747700000000,
     AssignmentLearnerAttemptQuotas1747800000000,
+    AuditSecurityPerfIndexes1747900000000,
   ],
   synchronize: false,
 });

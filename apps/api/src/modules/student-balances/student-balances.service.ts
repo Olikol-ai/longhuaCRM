@@ -443,6 +443,22 @@ export class StudentBalancesService {
 
         UNION ALL
 
+        -- Historical group lessons: attendance snapshot (not live roster).
+        SELECT
+          ar.student_id,
+          ll.lesson_id,
+          ll.status,
+          ll.lesson_date,
+          'group'::text AS kind
+        FROM lesson_links ll
+        INNER JOIN attendance_records ar
+          ON ar.lesson_id = ll.lesson_id
+          AND ar.student_id IS NOT NULL
+        WHERE ll.group_id IS NOT NULL
+
+        UNION ALL
+
+        -- Planned/cancelled group lessons without attendance yet: current members.
         SELECT
           gm.student_id,
           ll.lesson_id,
@@ -452,6 +468,11 @@ export class StudentBalancesService {
         FROM lesson_links ll
         INNER JOIN group_members gm ON gm.group_id = ll.group_id
         WHERE ll.group_id IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1
+            FROM attendance_records ar0
+            WHERE ar0.lesson_id = ll.lesson_id
+          )
       ),
       lesson_stats AS (
         SELECT

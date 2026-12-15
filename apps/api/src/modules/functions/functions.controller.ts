@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   InternalServerErrorException,
   Logger,
   NotFoundException,
@@ -12,9 +11,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
-import { normalizeRole } from '../../common/constants/roles';
-import { OptionalJwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { JwtPayload } from '../auth/auth.service';
 import { AlfaBankService } from '../alfabank/alfabank.service';
 import { JobsService } from '../jobs/jobs.service';
@@ -22,6 +22,8 @@ import { TelegramService } from '../telegram/telegram.service';
 
 /** Legacy RPC layer — prefer /jobs, /telegram/admin for admin operations. */
 @Controller('functions')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('admin')
 export class FunctionsController {
   private readonly logger = new Logger(FunctionsController.name);
 
@@ -33,12 +35,11 @@ export class FunctionsController {
   ) {}
 
   @Post(':name')
-  @UseGuards(OptionalJwtAuthGuard)
   async invoke(
     @Param('name') name: string,
     @Body() body: Record<string, unknown>,
     @Req() req: Request,
-    @CurrentUser() user: JwtPayload | null,
+    @CurrentUser() user: JwtPayload,
   ) {
     const adminFunctions = [
       'exportBackup',
@@ -55,21 +56,15 @@ export class FunctionsController {
       'checkPaymentStatus',
     ];
 
-    const known = adminFunctions.includes(name);
-
-    if (!known) {
+    if (!adminFunctions.includes(name)) {
       throw new NotFoundException(`Unknown function: ${name}`);
-    }
-
-    if (!user || normalizeRole(user.role) !== 'admin') {
-      throw new ForbiddenException('Forbidden: Admin access required');
     }
 
     try {
       return await this.dispatch(name, body, req, user);
     } catch (error) {
       this.logger.error(`Function ${name} error: ${(error as Error).message}`);
-      throw new InternalServerErrorException((error as Error).message);
+      throw new InternalServerErrorException('Legacy function failed');
     }
   }
 

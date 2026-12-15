@@ -376,15 +376,15 @@ if ! npm run build:client; then
 fi
 log "Build OK"
 
-# --- 9. Start runtime (npm run dev via systemd / screen) ----------------------
+# --- 9. Start runtime (production npm run start via systemd / screen) ---------
 quit_crm_screen
 # Ensure no leftover CRM processes before start (idempotent)
 stop_crm_processes
 
 # Prefer systemd runtime when installed (reboot autostart).
-# Screen command: npm run dev → backend + frontend + cloudflared.
+# Screen command: NODE_ENV=production npm run start → Nest API + SPA from dist.
 if ! start_systemd_runtime; then
-  log "Starting application in screen '$SCREEN_NAME' (npm run dev, legacy path)..."
+  log "Starting application in screen '$SCREEN_NAME' (production start, legacy path)..."
   if [[ ! -x "$CRM_DIR/scripts/longhua-screen-runtime.sh" ]]; then
     die "Missing runtime helper: $CRM_DIR/scripts/longhua-screen-runtime.sh"
   fi

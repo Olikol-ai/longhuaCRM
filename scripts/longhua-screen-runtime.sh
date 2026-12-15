@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # =============================================================================
-# LonghuaCRM — systemd + screen runtime (canonical: npm run dev)
+# LonghuaCRM — systemd + screen runtime (canonical: production start)
 #
 # Starts a single screen session named "longhua" running:
-#   npm run dev
-# which is concurrently:
-#   - npm run dev:server  (Nest watch + migrations)
-#   - npm run dev:client  (Vite)
+#   NODE_ENV=production npm run start
+# which serves Nest API + built SPA from dist/ (SERVE_FRONTEND default true).
+# Vite / nest --watch are for local development only (`npm run dev`).
 #
 # Cloudflare Tunnel is a separate systemd unit:
 #   cloudflared-longhua.service  → existing tunnel longhua-dev
-# Do NOT start cloudflared from this script or from npm run dev.
+# Do NOT start cloudflared from this script.
 #
 # Usage:
 #   scripts/longhua-screen-runtime.sh start     # systemd Type=simple (blocks)
@@ -26,7 +25,7 @@ ACTION="${1:-start}"
 HEALTH_LIVE_URL="${HEALTH_LIVE_URL:-http://127.0.0.1:3001/api/health/live}"
 HEALTH_READY_URL="${HEALTH_READY_URL:-http://127.0.0.1:3001/api/health/ready}"
 HEALTH_TIMEOUT_S="${HEALTH_TIMEOUT_S:-180}"
-FRONTEND_URL="${FRONTEND_URL:-http://127.0.0.1:5173/}"
+FRONTEND_URL="${FRONTEND_URL:-http://127.0.0.1:3001/}"
 STOP_MARKER="${CRM_DIR}/logs/.longhua-systemd-stopping"
 
 log() {
@@ -74,7 +73,7 @@ ensure_node_path() {
 }
 
 # Load .env without bash-sourcing (MAIL_FROM etc. may contain < > spaces).
-# Does NOT print secret values. Does NOT force NODE_ENV=production.
+# Does NOT print secret values. Production start forces NODE_ENV=production after load.
 write_env_exports() {
   local env_file="${CRM_DIR}/.env"
   local out_file="$1"
@@ -120,7 +119,7 @@ list_crm_pids() {
       *Rocket.Chat*|*rocketchat*|*wekan*|*Wekan*) continue ;;
     esac
     case "$args" in
-      *concurrently*"dev:server"*|*"npm run dev"*|*"npm run dev:server"*|*"npm run dev:client"*)
+      *concurrently*"dev:server"*|*"npm run dev"*|*"npm run start"*|*"npm run start:prod"*|*"npm run dev:server"*|*"npm run dev:client"*)
         echo "$pid"
         ;;
       *vite*|*"/node_modules/.bin/vite"*|*"node_modules/vite/"*)
@@ -128,7 +127,7 @@ list_crm_pids() {
           *"$CRM_DIR"*|*longhuaCRM*|*LongHuaCRM*) echo "$pid" ;;
         esac
         ;;
-      *nest*"start"*|*"@nestjs/cli"*|*"apps/api"*nest*|*"start:dev"*)
+      *nest*"start"*|*"@nestjs/cli"*|*"apps/api"*nest*|*"start:dev"*|*"apps/api/dist/main"*|*"dist/main.js"*)
         case "$args" in
           *"$CRM_DIR"*|*longhuaCRM*|*LongHuaCRM*|*apps/api*) echo "$pid" ;;
         esac
@@ -196,9 +195,20 @@ start_screen_once() {
   env_export_file="$(mktemp /tmp/longhua-env.XXXXXX)"
   write_env_exports "$env_export_file"
 
-  log "Starting screen '${SCREEN_NAME}' with: npm run dev"
-  # Canonical stack launcher — do not duplicate concurrently children here.
-  screen -dmS "$SCREEN_NAME" bash -lc "cd \"$CRM_DIR\" && export PATH=\"$PATH\" && . \"$env_export_file\" && rm -f \"$env_export_file\" && exec npm run dev"
+  if [[ ! -f "$CRM_DIR/apps/api/dist/main.js" ]]; then
+    log "ERROR: missing $CRM_DIR/apps/api/dist/main.js — run npm run build:api first"
+    rm -f "$env_export_file" 2>/dev/null || true
+    exit 1
+  fi
+  if [[ ! -f "$CRM_DIR/dist/index.html" ]]; then
+    log "ERROR: missing $CRM_DIR/dist/index.html — run npm run build:client first"
+    rm -f "$env_export_file" 2>/dev/null || true
+    exit 1
+  fi
+
+  log "Starting screen '${SCREEN_NAME}' with: NODE_ENV=production npm run start"
+  # Canonical production launcher — API + SPA from dist (Cloudflare → :3001).
+  screen -dmS "$SCREEN_NAME" bash -lc "cd \"$CRM_DIR\" && export PATH=\"$PATH\" && . \"$env_export_file\" && rm -f \"$env_export_file\" && export NODE_ENV=production && exec npm run start"
 
   local i=0
   while ! screen_exists && (( i < 40 )); do
@@ -224,7 +234,7 @@ start_screen_once() {
   if curl -fsS --max-time 3 "$FRONTEND_URL" >/dev/null 2>&1; then
     log "Frontend OK: $FRONTEND_URL"
   else
-    log "WARNING: frontend not responding yet at $FRONTEND_URL (Vite may still be compiling)"
+    log "WARNING: frontend not responding yet at $FRONTEND_URL (SPA is served by Nest from dist/)"
   fi
 
   if systemctl is-active --quiet cloudflared-longhua.service 2>/dev/null \
@@ -234,7 +244,7 @@ start_screen_once() {
     log "WARNING: cloudflared tunnel not detected — check: systemctl status cloudflared-longhua"
   fi
 
-  log "screen session '${SCREEN_NAME}' started (npm run dev)"
+  log "screen session '${SCREEN_NAME}' started (production npm run start)"
 }
 
 stop_screen() {

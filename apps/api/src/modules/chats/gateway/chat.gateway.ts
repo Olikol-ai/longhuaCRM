@@ -26,9 +26,27 @@ type TypingKey = string;
 const HEARTBEAT_STALE_MS = 60_000;
 const SWEEP_INTERVAL_MS = 15_000;
 
+function resolveChatSocketCorsOrigin(): boolean | string | string[] {
+  const fromList = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (fromList.length > 0) {
+    return fromList;
+  }
+  const publicUrl = (process.env.APP_PUBLIC_URL ?? '').trim();
+  if (publicUrl) {
+    return [publicUrl];
+  }
+  if ((process.env.NODE_ENV ?? 'development') === 'production') {
+    return false;
+  }
+  return true;
+}
+
 @WebSocketGateway({
   namespace: '/chat',
-  cors: { origin: true, credentials: true },
+  cors: { origin: resolveChatSocketCorsOrigin(), credentials: true },
   pingInterval: 25_000,
   pingTimeout: 60_000,
 })

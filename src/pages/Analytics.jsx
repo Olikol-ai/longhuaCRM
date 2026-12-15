@@ -1,12 +1,10 @@
 import { useState, useEffect } from "react";
 import { api } from '@/api';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-import { parseISO, format, startOfMonth, endOfMonth, subMonths } from "date-fns";
-import { ru } from "date-fns/locale";
+import { format } from "date-fns";
 import { Download } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { formatBYN, sumPaymentAmounts } from "@/lib/formatters";
-import { getLessonBalance } from "@/lib/lessonBalance";
+import { formatBYN } from "@/lib/formatters";
 import LessonBalanceDisplay from "@/components/students/LessonBalanceDisplay";
 
 function StatBox({ label, value, color = "brand" }) {
@@ -32,70 +30,57 @@ function exportCSV(filename, rows) {
   document.body.removeChild(a);
 }
 
+function pick(summary, camel, snake, fallback = 0) {
+  if (!summary) return fallback;
+  if (summary[camel] != null) return summary[camel];
+  if (summary[snake] != null) return summary[snake];
+  return fallback;
+}
+
 export default function Analytics() {
-  const [payments, setPayments] = useState([]);
-  const [lessons, setLessons] = useState([]);
-  const [students, setStudents] = useState([]);
-  const [teachers, setTeachers] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    Promise.all([
-      api.payments.list("-payment_date", 500),
-      api.lessons.list("-date", 1000),
-      api.students.list(),
-      api.teachers.list(),
-    ]).then(([p, l, s, t]) => {
-      setPayments(p); setLessons(l); setStudents(s); setTeachers(t);
-      setLoading(false);
-    });
+    let cancelled = false;
+    api.dashboard.adminAnalytics()
+      .then((data) => {
+        if (!cancelled) {
+          setSummary(data);
+          setError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err?.message || 'Не удалось загрузить аналитику');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
   }, []);
 
   const now = new Date();
-
-  const monthlyRevenue = Array.from({ length: 6 }, (_, i) => {
-    const month = subMonths(now, 5 - i);
-    const start = startOfMonth(month);
-    const end = endOfMonth(month);
-    const monthPayments = payments.filter((p) => {
-      try {
-        const d = parseISO(p.payment_date);
-        return d >= start && d <= end;
-      } catch {
-        return false;
-      }
-    });
-    return { month: format(month, "LLL yy", { locale: ru }), revenue: sumPaymentAmounts(monthPayments) };
-  });
-
-  const totalRevenue = sumPaymentAmounts(payments);
-  const monthPayments = payments.filter((p) => {
-    try {
-      const d = parseISO(p.payment_date);
-      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-    } catch {
-      return false;
-    }
-  });
-  const monthRevenue = sumPaymentAmounts(monthPayments);
-  const activeStudents = students.filter(s => s.status === "active").length;
-  const completedLessons = lessons.filter(l => l.status === "completed").length;
-  const lowBalanceStudents = students.filter(
-    (s) => getLessonBalance(s) <= 1 && s.status === "active",
-  ).length;
-
-  const teacherStats = teachers.map(t => ({
-    ...t,
-    completed: lessons.filter(l => l.teacher_id === t.id && (l.status === "completed" || l.status === "missed_no_notice")).length,
-    planned: lessons.filter(l => l.teacher_id === t.id && l.status === "planned").length,
-    total: lessons.filter(l => l.teacher_id === t.id).length,
-  })).sort((a, b) => b.total - a.total);
-  const maxLessons = Math.max(...teacherStats.map(t => t.total), 1);
-
-  const thisMonthLessons = lessons.filter(l => {
-    try { const d = parseISO(l.date); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear(); }
-    catch { return false; }
-  });
+  const totalRevenue = Number(pick(summary, 'totalRevenue', 'total_revenue'));
+  const monthRevenue = Number(pick(summary, 'monthRevenue', 'month_revenue'));
+  const activeStudents = Number(pick(summary, 'activeStudents', 'active_students'));
+  const completedLessons = Number(pick(summary, 'completedLessons', 'completed_lessons'));
+  const lowBalanceStudents = Number(pick(summary, 'lowBalanceStudents', 'low_balance_students'));
+  const monthlyRevenue = summary?.monthlyRevenue
+    ?? summary?.monthly_revenue
+    ?? [];
+  const teacherStats = summary?.teacherStats
+    ?? summary?.teacher_stats
+    ?? [];
+  const thisMonthByStatus = summary?.thisMonthByStatus
+    ?? summary?.this_month_by_status
+    ?? {};
+  const lowBalanceRows = summary?.lowBalanceStudentRows
+    ?? summary?.low_balance_student_rows
+    ?? [];
+  const maxLessons = Math.max(...teacherStats.map((t) => Number(t.total) || 0), 1);
 
   const handleExport = () => {
     exportCSV(`analytics_${format(now, "yyyy-MM")}.csv`, [
@@ -107,7 +92,7 @@ export default function Analytics() {
       ["", ""],
       ["Выручка по месяцам", ""],
       ["Месяц", "Выручка (BYN)"],
-      ...monthlyRevenue.map(m => [m.month, m.revenue]),
+      ...monthlyRevenue.map((m) => [m.month, m.revenue]),
     ]);
   };
 
@@ -116,6 +101,12 @@ export default function Analytics() {
       {[...Array(4)].map((_, i) => <div key={i} className="h-24 bg-muted rounded-xl animate-pulse" />)}
     </div>
   );
+
+  if (error) {
+    return (
+      <div className="p-6 text-sm text-red-600">{error}</div>
+    );
+  }
 
   return (
     <div className="p-4 lg:p-6 max-w-6xl mx-auto space-y-4 lg:space-y-6">
@@ -130,7 +121,6 @@ export default function Analytics() {
         </button>
       </div>
 
-      {/* KPI */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <StatBox label="Общая выручка" value={formatBYN(totalRevenue)} color="emerald" />
         <StatBox label="Выручка за месяц" value={formatBYN(monthRevenue)} color="brand" />
@@ -139,7 +129,6 @@ export default function Analytics() {
         <StatBox label="Мало уроков (≤1)" value={lowBalanceStudents} color="amber" />
       </div>
 
-      {/* Monthly revenue chart */}
       <Card className="p-5">
         <h3 className="text-sm font-semibold text-foreground mb-4">Выручка по месяцам (BYN)</h3>
         <ResponsiveContainer width="100%" height={220}>
@@ -159,7 +148,7 @@ export default function Analytics() {
           <div className="space-y-3">
             {teacherStats.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-4">Нет данных</p>
-            ) : teacherStats.map(t => (
+            ) : teacherStats.map((t) => (
               <div key={t.id} className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-full bg-brand-muted dark:bg-brand-soft/50 flex items-center justify-center flex-shrink-0">
                   <span className="text-xs font-bold text-brand dark:text-brand">{t.name?.[0]}</span>
@@ -171,7 +160,7 @@ export default function Analytics() {
                   </div>
                   <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                     <div className="h-full bg-brand rounded-full"
-                      style={{ width: `${Math.min(100, (t.total / maxLessons) * 100)}%` }} />
+                      style={{ width: `${Math.min(100, (Number(t.total) / maxLessons) * 100)}%` }} />
                   </div>
                 </div>
               </div>
@@ -189,11 +178,11 @@ export default function Analytics() {
               { label: "Перенесено", status: "rescheduled", color: "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400" },
               { label: "Пропущено (предупредил)", status: "missed", color: "bg-orange-100 text-orange-700 dark:bg-orange-950/50 dark:text-orange-400" },
               { label: "Пропущено (не предупредил)", status: "missed_no_notice", color: "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-400" },
-            ].map(item => (
+            ].map((item) => (
               <div key={item.status} className="flex items-center justify-between py-2.5 border-b border-border last:border-0">
                 <span className="text-sm text-muted-foreground">{item.label}</span>
                 <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${item.color}`}>
-                  {thisMonthLessons.filter(l => l.status === item.status).length}
+                  {Number(thisMonthByStatus[item.status]) || 0}
                 </span>
               </div>
             ))}
@@ -201,22 +190,27 @@ export default function Analytics() {
         </Card>
       </div>
 
-      {students.filter((s) => getLessonBalance(s) <= 1 && s.status === "active").length > 0 && (
+      {lowBalanceRows.length > 0 && (
         <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-xl p-5">
           <h3 className="text-sm font-semibold text-amber-800 dark:text-amber-300 mb-3">
             Ученики с малым балансом / задолженностью
           </h3>
           <div className="flex flex-wrap gap-2">
-            {students
-              .filter((s) => getLessonBalance(s) <= 1 && s.status === "active")
-              .map((s) => (
-                <span
-                  key={s.id}
-                  className="text-xs bg-card border border-border px-3 py-1.5 rounded-full inline-flex items-center gap-1.5"
-                >
-                  {s.name} — <LessonBalanceDisplay row={s} suffix=" ур." />
-                </span>
-              ))}
+            {lowBalanceRows.map((s) => (
+              <span
+                key={s.id}
+                className="text-xs bg-card border border-border px-3 py-1.5 rounded-full inline-flex items-center gap-1.5"
+              >
+                {s.name} —{" "}
+                <LessonBalanceDisplay
+                  row={{
+                    lesson_balance: s.lessonBalance ?? s.lesson_balance,
+                    lessonBalance: s.lessonBalance ?? s.lesson_balance,
+                  }}
+                  suffix=" ур."
+                />
+              </span>
+            ))}
           </div>
         </div>
       )}

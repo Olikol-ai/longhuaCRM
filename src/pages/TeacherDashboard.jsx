@@ -52,6 +52,7 @@ export default function TeacherDashboard() {
   const [completedMonthStats, setCompletedMonthStats] = useState(
     () => buildCompletedLessonsMonthStats(0, 0),
   );
+  const [opsCounts, setOpsCounts] = useState({ today: 0, upcoming: 0 });
 
   const activeInvites = useMemo(
     () => invites.filter(isActiveInvite),
@@ -99,8 +100,17 @@ export default function TeacherDashboard() {
             monthStats.previousCount ?? monthStats.previous_count,
           ),
         );
+        setOpsCounts({
+          today: Number(monthStats.todayCount ?? monthStats.today_count) || 0,
+          upcoming: Number(
+            monthStats.upcoming48hCount
+              ?? monthStats.upcoming48h_count
+              ?? monthStats.upcoming_48h_count,
+          ) || 0,
+        });
       } else {
         setCompletedMonthStats(buildCompletedLessonsMonthStats(0, 0));
+        setOpsCounts({ today: 0, upcoming: 0 });
       }
     } catch (err) {
       setLoadError(err?.message || "Не удалось загрузить данные");
@@ -273,6 +283,8 @@ export default function TeacherDashboard() {
   const todayLessons = lessons.filter((l) => l.date === todayStr && l.status !== "cancelled");
   const upcomingLessons = filterLessonsWithinNext48Hours(lessons);
   const completedMonth = formatCompletedMonthComparison(completedMonthStats);
+  const todayCount = opsCounts.today || todayLessons.length;
+  const upcomingCount = opsCounts.upcoming || upcomingLessons.length;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
@@ -288,8 +300,8 @@ export default function TeacherDashboard() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <StatCard title="Уроков сегодня" value={todayLessons.length} icon={Calendar} color="brand" />
-        <StatCard title="Предстоящие" value={upcomingLessons.length} icon={Clock} color="muted" />
+        <StatCard title="Уроков сегодня" value={todayCount} icon={Calendar} color="brand" />
+        <StatCard title="Предстоящие" value={upcomingCount} icon={Clock} color="muted" />
         <StatCard
           title={completedMonth.label}
           value={completedMonth.value}

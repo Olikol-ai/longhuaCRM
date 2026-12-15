@@ -48,7 +48,11 @@ async function bootstrap() {
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalInterceptors(new LoggingInterceptor(), new ApiSerializeInterceptor());
 
-  if (nodeEnv !== 'production') {
+  // Swagger is opt-in only. Never expose /api/docs just because NODE_ENV≠production
+  // (public CRM historically ran with NODE_ENV=development by mistake).
+  const swaggerEnabled =
+    String(process.env.ENABLE_SWAGGER ?? '').trim().toLowerCase() === 'true';
+  if (swaggerEnabled && nodeEnv !== 'production') {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Longhua Academy API')
       .setDescription('API documentation including Assessment')
@@ -57,6 +61,7 @@ async function bootstrap() {
       .build();
     const document = SwaggerModule.createDocument(app, swaggerConfig);
     SwaggerModule.setup('api/docs', app, document);
+    Logger.warn('Swagger enabled at /api/docs (ENABLE_SWAGGER=true)', 'Bootstrap');
   }
 
   await app.listen(port);

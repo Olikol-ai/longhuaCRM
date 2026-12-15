@@ -121,6 +121,8 @@ describe('Teacher completed lesson month stats (e2e)', () => {
       teacher_id: string;
       current_count: number;
       previous_count: number;
+      today_count: number;
+      upcoming48h_count: number;
       current_month: string;
       previous_month: string;
       current_start: string;
@@ -253,6 +255,8 @@ describe('Teacher completed lesson month stats (e2e)', () => {
     expect(statsA.current_count).toBe(3);
     // previous: previousStart completed + lastPrevDay = 2
     expect(statsA.previous_count).toBe(2);
+    expect(typeof statsA.today_count).toBe('number');
+    expect(typeof statsA.upcoming48h_count).toBe('number');
 
     const statsB = await fetchStats(teacherB.token);
     // B: one current (otherCompleted) + one previous (transferred)

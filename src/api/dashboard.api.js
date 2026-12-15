@@ -1,10 +1,15 @@
 import { apiFetch } from './http';
 
-/** Live Admin Dashboard SSOT — no client cache. */
 export const dashboard = {
   adminSummary() {
     return apiFetch('/dashboard/admin', {
-      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  },
+
+  /** Admin Analytics SSOT (SQL aggregates). */
+  adminAnalytics() {
+    return apiFetch('/dashboard/admin/analytics', {
       headers: { 'Cache-Control': 'no-store' },
     });
   },

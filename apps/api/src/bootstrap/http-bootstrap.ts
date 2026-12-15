@@ -3,8 +3,31 @@ import helmet from 'helmet';
 import { INestApplication, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-export function configureHttpMiddleware(app: INestApplication, config: ConfigService): void {
+/**
+ * Resolve browser origins that may call the API with credentials.
+ * Prefer explicit CORS_ORIGINS; otherwise APP_PUBLIC_URL.
+ * Never reflect arbitrary Origin on a host that has a public URL configured.
+ */
+export function resolveCorsOrigins(config: ConfigService): string[] {
+  const configured = (config.get<string[]>('cors.origins') ?? []).filter(Boolean);
+  if (configured.length > 0) {
+    return configured;
+  }
+  const publicUrl = (config.get<string>('appPublicUrl') ?? '').trim();
+  return publicUrl ? [publicUrl] : [];
+}
+
+/** True when we must apply production HTTP hardening (helmet, compression). */
+export function shouldHardenHttp(config: ConfigService): boolean {
   const nodeEnv = config.get<string>('nodeEnv') ?? 'development';
+  if (nodeEnv === 'production') {
+    return true;
+  }
+  // Public CRM URL present → treat as internet-facing even if NODE_ENV was mis-set.
+  return Boolean((config.get<string>('appPublicUrl') ?? '').trim());
+}
+
+export function configureHttpMiddleware(app: INestApplication, config: ConfigService): void {
   const trustProxy = config.get<boolean>('trustProxy') ?? false;
 
   if (trustProxy) {
@@ -12,7 +35,7 @@ export function configureHttpMiddleware(app: INestApplication, config: ConfigSer
     expressApp.set('trust proxy', 1);
   }
 
-  if (nodeEnv === 'production') {
+  if (shouldHardenHttp(config)) {
     app.use(
       helmet({
         contentSecurityPolicy: false,
@@ -26,11 +49,9 @@ export function configureHttpMiddleware(app: INestApplication, config: ConfigSer
             return false;
           }
           const url = String(req.url || '');
-          // Never compress upload responses (and skip work on upload routes).
           if (url.includes('/api/files/upload')) {
             return false;
           }
-          // Signed material blobs + Range/206 must stay uncompressed (audio/video).
           if (url.includes('/api/files/signed/')) {
             return false;
           }
@@ -43,26 +64,24 @@ export function configureHttpMiddleware(app: INestApplication, config: ConfigSer
 
 export function configureCors(app: INestApplication, config: ConfigService): void {
   const nodeEnv = config.get<string>('nodeEnv') ?? 'development';
-  const configuredOrigins = config.get<string[]>('cors.origins') ?? [];
-  const publicUrl = config.get<string>('appPublicUrl');
+  const origins = resolveCorsOrigins(config);
 
-  if (configuredOrigins.length > 0) {
-    app.enableCors({ origin: configuredOrigins, credentials: true });
+  if (origins.length > 0) {
+    app.enableCors({ origin: origins, credentials: true });
+    Logger.log(`CORS allowlist: ${origins.join(', ')}`, 'Bootstrap');
     return;
   }
 
   if (nodeEnv === 'production') {
-    const origins = publicUrl ? [publicUrl] : [];
-    if (origins.length === 0) {
-      Logger.warn(
-        'CORS: set CORS_ORIGINS or APP_PUBLIC_URL in production. Browser API calls may fail.',
-        'Bootstrap',
-      );
-    }
-    app.enableCors({ origin: origins.length > 0 ? origins : false, credentials: true });
+    Logger.warn(
+      'CORS: set CORS_ORIGINS or APP_PUBLIC_URL in production. Browser API calls may fail.',
+      'Bootstrap',
+    );
+    app.enableCors({ origin: false, credentials: true });
     return;
   }
 
+  // Local/dev only when no public URL is configured.
   app.enableCors({ origin: true, credentials: true });
 }
 

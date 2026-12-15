@@ -16,9 +16,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
         ExtractJwt.fromAuthHeaderAsBearerToken(),
-        (req: { headers?: Record<string, string> }) => req.headers?.['x-access-token'] ?? null,
-        // Allows <img src="...?access_token="> for authenticated avatar streams.
-        ExtractJwt.fromUrlQueryParameter('access_token'),
+        (req: { headers?: Record<string, string | string[] | undefined> }) => {
+          const raw = req.headers?.['x-access-token'];
+          return typeof raw === 'string' ? raw : null;
+        },
+        // Browser <img> cannot send Authorization. Accept query JWT ONLY on
+        // avatar image routes — never on the rest of the API surface.
+        (req: { url?: string; originalUrl?: string; query?: Record<string, unknown> }) => {
+          const path = String(req.originalUrl ?? req.url ?? '');
+          if (!/\/users\/[^/?]+\/avatar(?:\?|$)/.test(path)) {
+            return null;
+          }
+          const token = req.query?.access_token;
+          return typeof token === 'string' && token.trim() ? token.trim() : null;
+        },
       ]),
       ignoreExpiration: false,
       secretOrKey: resolveJwtSecret(config),

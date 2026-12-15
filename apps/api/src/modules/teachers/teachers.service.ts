@@ -21,7 +21,11 @@ import { TeacherEntity } from './entities/teacher.entity';
 import { CreateTeacherDto } from './dto/create-teacher.dto';
 import { UpdateTeacherDto } from './dto/update-teacher.dto';
 import { TeacherDeleteResult, TeacherDeletionService } from './teacher-deletion.service';
-import { calendarMonthBounds } from '../../common/time/calendar-month-bounds';
+import {
+  calendarMonthBounds,
+  civilTodayInTimeZone,
+  SCHOOL_TIME_ZONE,
+} from '../../common/time/calendar-month-bounds';
 import { TeachersRepository } from './teachers.repository';
 
 /** Same occupying statuses as schedule conflict checks. */
@@ -190,6 +194,8 @@ export class TeachersService {
     teacherId: string;
     currentCount: number;
     previousCount: number;
+    todayCount: number;
+    upcoming48hCount: number;
     currentMonth: string;
     previousMonth: string;
     currentStart: string;
@@ -215,36 +221,64 @@ export class TeachersService {
       throw new BadRequestException('teacherId is required');
     }
 
-    const bounds = calendarMonthBounds(options?.now ?? new Date());
+    const now = options?.now ?? new Date();
+    const bounds = calendarMonthBounds(now);
+    const today = civilTodayInTimeZone(now, SCHOOL_TIME_ZONE);
+    const until = new Date(now.getTime() + 48 * 60 * 60 * 1000);
+    const untilDate = civilTodayInTimeZone(until, SCHOOL_TIME_ZONE);
 
     const raw = await this.lessonRepo
       .createQueryBuilder('l')
       .select(
         `COUNT(*) FILTER (
-          WHERE l.date >= :currentStart AND l.date < :currentEnd
+          WHERE l.status = 'completed'
+            AND l.date >= :currentStart AND l.date < :currentEnd
         )`,
         'current_count',
       )
       .addSelect(
         `COUNT(*) FILTER (
-          WHERE l.date >= :previousStart AND l.date < :previousEnd
+          WHERE l.status = 'completed'
+            AND l.date >= :previousStart AND l.date < :previousEnd
         )`,
         'previous_count',
       )
+      .addSelect(
+        `COUNT(*) FILTER (
+          WHERE l.date = :today AND l.status <> 'cancelled'
+        )`,
+        'today_count',
+      )
+      .addSelect(
+        `COUNT(*) FILTER (
+          WHERE l.status = 'planned'
+            AND l.date >= :today
+            AND l.date <= :untilDate
+        )`,
+        'upcoming_count',
+      )
       .where('l.teacher_id = :teacherId', { teacherId })
-      .andWhere('l.status = :status', { status: 'completed' })
       .setParameters({
         currentStart: bounds.currentStart,
         currentEnd: bounds.currentEndExclusive,
         previousStart: bounds.previousStart,
         previousEnd: bounds.previousEndExclusive,
+        today,
+        untilDate,
       })
-      .getRawOne<{ current_count: string; previous_count: string }>();
+      .getRawOne<{
+        current_count: string;
+        previous_count: string;
+        today_count: string;
+        upcoming_count: string;
+      }>();
 
     return {
       teacherId,
       currentCount: Number(raw?.current_count) || 0,
       previousCount: Number(raw?.previous_count) || 0,
+      todayCount: Number(raw?.today_count) || 0,
+      upcoming48hCount: Number(raw?.upcoming_count) || 0,
       currentMonth: bounds.currentMonth,
       previousMonth: bounds.previousMonth,
       currentStart: bounds.currentStart,
