@@ -21,6 +21,7 @@ import { TeacherEntity } from './entities/teacher.entity';
 import { CreateTeacherDto } from './dto/create-teacher.dto';
 import { UpdateTeacherDto } from './dto/update-teacher.dto';
 import { TeacherDeleteResult, TeacherDeletionService } from './teacher-deletion.service';
+import { calendarMonthBounds } from '../../common/time/calendar-month-bounds';
 import { TeachersRepository } from './teachers.repository';
 
 /** Same occupying statuses as schedule conflict checks. */
@@ -175,6 +176,82 @@ export class TeachersService {
     const scoped = await this.teacherAccess.scopeTeacherFilter(actor, where);
     const rows = await this.repository.filter(scoped as FindOptionsWhere<TeacherEntity>);
     return this.applyUserTelegram(rows);
+  }
+
+  /**
+   * Conducted (status=completed) lesson counts for the current and previous
+   * civil months in Europe/Moscow. One lessons row = one lesson (groups once).
+   * Planned / cancelled / rescheduled / missed* are excluded.
+   */
+  async getCompletedLessonMonthStats(
+    actor: JwtPayload,
+    options?: { teacherId?: string; now?: Date },
+  ): Promise<{
+    teacherId: string;
+    currentCount: number;
+    previousCount: number;
+    currentMonth: string;
+    previousMonth: string;
+    currentStart: string;
+    currentEndExclusive: string;
+    previousStart: string;
+    previousEndExclusive: string;
+  }> {
+    const role = normalizeRole(actor.role);
+    let teacherId = options?.teacherId?.trim() || '';
+
+    if (teacherId) {
+      await this.teacherAccess.assertCanReadTeacher(actor, teacherId);
+    } else if (role === 'teacher') {
+      const selves = await this.repository.filter({
+        userId: actor.sub,
+      } as FindOptionsWhere<TeacherEntity>);
+      const self = selves[0];
+      if (!self) {
+        throw new NotFoundException('Teacher profile not found');
+      }
+      teacherId = self.id;
+    } else {
+      throw new BadRequestException('teacherId is required');
+    }
+
+    const bounds = calendarMonthBounds(options?.now ?? new Date());
+
+    const raw = await this.lessonRepo
+      .createQueryBuilder('l')
+      .select(
+        `COUNT(*) FILTER (
+          WHERE l.date >= :currentStart AND l.date < :currentEnd
+        )`,
+        'current_count',
+      )
+      .addSelect(
+        `COUNT(*) FILTER (
+          WHERE l.date >= :previousStart AND l.date < :previousEnd
+        )`,
+        'previous_count',
+      )
+      .where('l.teacher_id = :teacherId', { teacherId })
+      .andWhere('l.status = :status', { status: 'completed' })
+      .setParameters({
+        currentStart: bounds.currentStart,
+        currentEnd: bounds.currentEndExclusive,
+        previousStart: bounds.previousStart,
+        previousEnd: bounds.previousEndExclusive,
+      })
+      .getRawOne<{ current_count: string; previous_count: string }>();
+
+    return {
+      teacherId,
+      currentCount: Number(raw?.current_count) || 0,
+      previousCount: Number(raw?.previous_count) || 0,
+      currentMonth: bounds.currentMonth,
+      previousMonth: bounds.previousMonth,
+      currentStart: bounds.currentStart,
+      currentEndExclusive: bounds.currentEndExclusive,
+      previousStart: bounds.previousStart,
+      previousEndExclusive: bounds.previousEndExclusive,
+    };
   }
 
   /**

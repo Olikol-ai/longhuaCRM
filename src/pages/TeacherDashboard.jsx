@@ -16,7 +16,7 @@ import { toast } from "@/components/ui/use-toast";
 import { formatBYN } from "@/lib/formatters";
 import { filterLessonsWithinNext48Hours } from "@/lib/teacherUpcomingLessons";
 import {
-  computeCompletedLessonsMonthStats,
+  buildCompletedLessonsMonthStats,
   formatCompletedMonthComparison,
 } from "@/lib/completedLessonsMonthStats";
 import {
@@ -49,6 +49,9 @@ export default function TeacherDashboard() {
   const [cancelScopeOpen, setCancelScopeOpen] = useState(false);
   const [cancelScope, setCancelScope] = useState("this");
   const [pendingCancelLesson, setPendingCancelLesson] = useState(null);
+  const [completedMonthStats, setCompletedMonthStats] = useState(
+    () => buildCompletedLessonsMonthStats(0, 0),
+  );
 
   const activeInvites = useMemo(
     () => invites.filter(isActiveInvite),
@@ -59,13 +62,15 @@ export default function TeacherDashboard() {
     if (!user) return;
     setLoadError(null);
     try {
-      const [allTeachers, allLessons, allStudents, myPeriods, myInvites] = await Promise.all([
-        api.teachers.list(),
-        api.lessons.list("-date", 200),
-        api.students.list(),
-        api.teacherPayments.myPeriods().catch(() => []),
-        api.teacherInvites.list().catch(() => []),
-      ]);
+      const [allTeachers, allLessons, allStudents, myPeriods, myInvites, monthStats] =
+        await Promise.all([
+          api.teachers.list(),
+          api.lessons.list("-date", 200),
+          api.students.list(),
+          api.teacherPayments.myPeriods().catch(() => []),
+          api.teacherInvites.list().catch(() => []),
+          api.teachers.getCompletedLessonMonthStats().catch(() => null),
+        ]);
       const t = allTeachers.find((x) => x.user_id === user.id || x.email === user.email);
       setTeacher(t);
       if (t) {
@@ -87,6 +92,16 @@ export default function TeacherDashboard() {
       setInvites(inviteRows);
       const active = inviteRows.find(isActiveInvite);
       setLatestInviteUrl(active ? inviteUrlFromRow(active) : '');
+      if (monthStats) {
+        setCompletedMonthStats(
+          buildCompletedLessonsMonthStats(
+            monthStats.currentCount ?? monthStats.current_count,
+            monthStats.previousCount ?? monthStats.previous_count,
+          ),
+        );
+      } else {
+        setCompletedMonthStats(buildCompletedLessonsMonthStats(0, 0));
+      }
     } catch (err) {
       setLoadError(err?.message || "Не удалось загрузить данные");
     } finally {
@@ -257,9 +272,7 @@ export default function TeacherDashboard() {
   const todayStr = format(new Date(), "yyyy-MM-dd");
   const todayLessons = lessons.filter((l) => l.date === todayStr && l.status !== "cancelled");
   const upcomingLessons = filterLessonsWithinNext48Hours(lessons);
-  const completedMonth = formatCompletedMonthComparison(
-    computeCompletedLessonsMonthStats(lessons),
-  );
+  const completedMonth = formatCompletedMonthComparison(completedMonthStats);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">

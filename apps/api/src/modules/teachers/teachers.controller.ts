@@ -54,6 +54,22 @@ export class TeachersController {
     });
   }
 
+  /**
+   * Conducted lesson counts for current + previous civil months (Europe/Moscow).
+   * Teachers get their own profile; admins may pass ?teacherId=.
+   * Must be declared before @Get(':id').
+   */
+  @Get('me/completed-lesson-month-stats')
+  @Roles('teacher', 'admin')
+  getCompletedLessonMonthStats(
+    @CurrentUser() user: JwtPayload,
+    @Query('teacherId') teacherId?: string,
+  ) {
+    return this.teachersService.getCompletedLessonMonthStats(user, {
+      teacherId: teacherId?.trim() || undefined,
+    });
+  }
+
   @Get(':id')
   findById(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.teachersService.findById(user, id);

@@ -29,8 +29,10 @@ export function parseLessonCalendarDate(raw) {
 }
 
 /**
- * @param {Array<{ status?: string, date?: string }>} lessons
- * @param {Date} [now]
+ * Build comparison fields from server (or client) completed counts.
+ * Prefer GET /teachers/me/completed-lesson-month-stats over client-side lists.
+ * @param {number} currentCount
+ * @param {number} previousCount
  * @returns {{
  *   currentCount: number,
  *   previousCount: number,
@@ -38,6 +40,34 @@ export function parseLessonCalendarDate(raw) {
  *   trend: 'up' | 'down' | 'flat',
  *   percentChange: number | null,
  * }}
+ */
+export function buildCompletedLessonsMonthStats(currentCount, previousCount) {
+  const current = Number(currentCount) || 0;
+  const previous = Number(previousCount) || 0;
+  const delta = current - previous;
+  let trend = 'flat';
+  if (delta > 0) trend = 'up';
+  else if (delta < 0) trend = 'down';
+
+  let percentChange = null;
+  if (previous > 0) {
+    percentChange = Math.round((delta / previous) * 100);
+  }
+
+  return {
+    currentCount: current,
+    previousCount: previous,
+    delta,
+    trend,
+    percentChange,
+  };
+}
+
+/**
+ * Client-side fallback when the SSOT endpoint is unavailable.
+ * Prefer buildCompletedLessonsMonthStats from the teachers API.
+ * @param {Array<{ status?: string, date?: string }>} lessons
+ * @param {Date} [now]
  */
 export function computeCompletedLessonsMonthStats(lessons, now = new Date()) {
   const currentYear = now.getFullYear();
@@ -59,17 +89,7 @@ export function computeCompletedLessonsMonthStats(lessons, now = new Date()) {
     else if (y === prevYear && m === prevMonth) previousCount += 1;
   }
 
-  const delta = currentCount - previousCount;
-  let trend = 'flat';
-  if (delta > 0) trend = 'up';
-  else if (delta < 0) trend = 'down';
-
-  let percentChange = null;
-  if (previousCount > 0) {
-    percentChange = Math.round((delta / previousCount) * 100);
-  }
-
-  return { currentCount, previousCount, delta, trend, percentChange };
+  return buildCompletedLessonsMonthStats(currentCount, previousCount);
 }
 
 function lessonWord(n) {

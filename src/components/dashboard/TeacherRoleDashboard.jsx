@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { resolveLessonStudentLabel } from "@/lib/studentLabels";
 import { filterLessonsWithinNext48Hours } from "@/lib/teacherUpcomingLessons";
 import {
-  computeCompletedLessonsMonthStats,
+  buildCompletedLessonsMonthStats,
   formatCompletedMonthComparison,
 } from "@/lib/completedLessonsMonthStats";
 
@@ -31,18 +31,34 @@ export default function TeacherRoleDashboard({ user }) {
   const [teacher, setTeacher] = useState(null);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(null);
+  const [completedMonthStats, setCompletedMonthStats] = useState(
+    () => buildCompletedLessonsMonthStats(0, 0),
+  );
 
   useEffect(() => {
     loadData();
   }, []);
 
   const loadData = async () => {
-    const teachers = await api.teachers.filter({ user_id: user?.id });
+    const [teachers, monthStats] = await Promise.all([
+      api.teachers.filter({ user_id: user?.id }),
+      api.teachers.getCompletedLessonMonthStats().catch(() => null),
+    ]);
     const t = teachers[0];
     setTeacher(t);
     if (t) {
       const ls = await api.lessons.filter({ teacher_id: t.id });
       setLessons(ls);
+    }
+    if (monthStats) {
+      setCompletedMonthStats(
+        buildCompletedLessonsMonthStats(
+          monthStats.currentCount ?? monthStats.current_count,
+          monthStats.previousCount ?? monthStats.previous_count,
+        ),
+      );
+    } else {
+      setCompletedMonthStats(buildCompletedLessonsMonthStats(0, 0));
     }
     setLoading(false);
   };
@@ -60,9 +76,7 @@ export default function TeacherRoleDashboard({ user }) {
 
   const upcomingLessons = filterLessonsWithinNext48Hours(lessons);
 
-  const completedMonth = formatCompletedMonthComparison(
-    computeCompletedLessonsMonthStats(lessons),
-  );
+  const completedMonth = formatCompletedMonthComparison(completedMonthStats);
 
   if (loading) return (
     <div className="p-6 space-y-4">

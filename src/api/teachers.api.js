@@ -24,4 +24,20 @@ export const teachers = {
     }
     return apiFetch(`/teachers/available?${query.toString()}`);
   },
+
+  /**
+   * Conducted (completed) lesson counts for current + previous calendar months.
+   * Teachers: own profile. Admins may pass teacherId.
+   * @param {{ teacherId?: string }} [params]
+   */
+  getCompletedLessonMonthStats(params = {}) {
+    const query = new URLSearchParams();
+    if (params.teacherId) {
+      query.set('teacherId', params.teacherId);
+    }
+    const qs = query.toString();
+    return apiFetch(
+      `/teachers/me/completed-lesson-month-stats${qs ? `?${qs}` : ''}`,
+    );
+  },
 };
