@@ -42,6 +42,7 @@ import { TutorsModule } from './modules/tutors/tutors.module';
 import { UsersModule } from './modules/users/users.module';
 import { AlfaBankModule } from './modules/alfabank/alfabank.module';
 import { TelegramModule } from './modules/telegram/telegram.module';
+import { ReceptionTelegramModule } from './modules/reception-telegram/reception-telegram.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { FunctionsModule } from './modules/functions/functions.module';
 import { SecureFilesModule } from './modules/files/secure-files.module';
@@ -140,6 +141,7 @@ function resolveEnvFilePaths(): string[] {
     SettingsModule,
     AlfaBankModule,
     TelegramModule,
+    ReceptionTelegramModule,
     WebhooksModule,
     FunctionsModule,
     SecureFilesModule,

@@ -42,3 +42,6 @@ apps/api/dist/
 apps/api/uploads/
 uploads/
 .env
+.env.secrets
+.secrets/
+.secrets

@@ -37,6 +37,11 @@ process.env.ENABLE_CRON = 'false';
 process.env.TELEGRAM_ENABLED = 'false';
 process.env.TELEGRAM_MOCK = 'true';
 process.env.TELEGRAM_MODE = 'polling';
+// Reception bot stays idle in e2e unless a test opts in with a mock gateway.
+process.env.LONGHUA_RECEPTION_ENABLED = 'false';
+process.env.LONGHUA_RECEPTION_BOT_TOKEN = '';
+process.env.LONGHUA_RECEPTION_MODE = 'polling';
+process.env.LONGHUA_RECEPTION_ADMIN_TELEGRAM_IDS = '';
 // Empty strings from root .env must not block e2e admin bootstrap.
 process.env.ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim() || 'admin@test.local';
 process.env.ADMIN_PASSWORD = (process.env.ADMIN_PASSWORD || '').trim() || 'TestAdmin123!';

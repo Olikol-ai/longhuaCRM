@@ -31,6 +31,21 @@ export default () => ({
     botUsername:
       (process.env.TELEGRAM_BOT_USERNAME ?? '').trim().replace(/^@+/, ''),
   },
+  /** Separate Longhua Reception bot (public leads). Independent of CRM Telegram bot. */
+  receptionTelegram: {
+    botToken: process.env.LONGHUA_RECEPTION_BOT_TOKEN,
+    webhookUrl: process.env.LONGHUA_RECEPTION_WEBHOOK_URL,
+    webhookSecret: process.env.LONGHUA_RECEPTION_WEBHOOK_SECRET,
+    enabled: parseEnvBoolean(process.env.LONGHUA_RECEPTION_ENABLED, true),
+    mode: resolveTelegramMode(
+      process.env.LONGHUA_RECEPTION_MODE,
+      process.env.NODE_ENV,
+    ),
+    botUsername: (process.env.LONGHUA_RECEPTION_BOT_USERNAME ?? '')
+      .trim()
+      .replace(/^@+/, ''),
+    adminTelegramIds: process.env.LONGHUA_RECEPTION_ADMIN_TELEGRAM_IDS ?? '',
+  },
   alfaBank: {
     token: process.env.ALFA_BANK_TOKEN,
     merchantId: process.env.ALFA_BANK_MERCHANT_ID,

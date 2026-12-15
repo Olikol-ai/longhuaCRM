@@ -83,6 +83,36 @@ class EnvironmentVariables {
   @IsOptional()
   TELEGRAM_BOT_USERNAME?: string;
 
+  /** Longhua Reception bot (optional; CRM bot keeps working if unset). */
+  @IsString()
+  @IsOptional()
+  LONGHUA_RECEPTION_BOT_TOKEN?: string;
+
+  @IsString()
+  @IsOptional()
+  LONGHUA_RECEPTION_WEBHOOK_URL?: string;
+
+  @IsString()
+  @IsOptional()
+  LONGHUA_RECEPTION_WEBHOOK_SECRET?: string;
+
+  @IsBoolean()
+  @IsOptional()
+  LONGHUA_RECEPTION_ENABLED?: boolean;
+
+  @IsIn(['polling', 'webhook'])
+  @IsOptional()
+  LONGHUA_RECEPTION_MODE?: string;
+
+  @IsString()
+  @IsOptional()
+  LONGHUA_RECEPTION_BOT_USERNAME?: string;
+
+  /** Comma-separated Telegram user IDs allowed to use admin inbox. */
+  @IsString()
+  @IsOptional()
+  LONGHUA_RECEPTION_ADMIN_TELEGRAM_IDS?: string;
+
   @IsString()
   @IsOptional()
   ALFA_BANK_TOKEN?: string;
