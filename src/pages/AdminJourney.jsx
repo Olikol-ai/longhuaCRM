@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, ChevronsUpDown } from 'lucide-react';
 import { api } from '@/api';
 import {
   Button,
@@ -6,37 +7,175 @@ import {
   EmptyState,
   ErrorState,
   Input,
+  NumberInput,
   PageLoading,
   Badge,
   JourneyAchievementCard,
+  JourneyMedal,
+  Textarea,
 } from '@/design-system';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
+import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 
 const JOURNEY_STYLE = {
   ['--journey-jade']: '#1f7a5c',
   ['--journey-gold']: '#c9a227',
 };
 
+function FieldLabel({ htmlFor, children, hint }) {
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={htmlFor} className="text-sm font-medium text-foreground">
+        {children}
+      </Label>
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+function SearchableSelect({
+  id,
+  value,
+  onChange,
+  options,
+  placeholder = 'Выберите…',
+  searchPlaceholder = 'Поиск…',
+  emptyText = 'Ничего не найдено',
+  disabled = false,
+  testId,
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = options.find((opt) => opt.value === value);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          id={id}
+          type="button"
+          intent="outline"
+          disabled={disabled}
+          data-testid={testId}
+          role="combobox"
+          aria-expanded={open}
+          className="w-full justify-between font-normal"
+        >
+          <span className="truncate text-left">
+            {selected?.label || placeholder}
+          </span>
+          <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+        <Command>
+          <CommandInput placeholder={searchPlaceholder} />
+          <CommandList>
+            <CommandEmpty>{emptyText}</CommandEmpty>
+            <CommandGroup>
+              {options.map((opt) => (
+                <CommandItem
+                  key={opt.value}
+                  value={`${opt.label} ${opt.value}`}
+                  onSelect={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                >
+                  <Check
+                    className={cn(
+                      'mr-2 size-4',
+                      value === opt.value ? 'opacity-100' : 'opacity-0',
+                    )}
+                  />
+                  <span className="truncate">{opt.label}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function titleAudienceLabel(title) {
+  if (
+    title?.audience === 'student' ||
+    String(title?.code || '').startsWith('student_')
+  ) {
+    return 'Ученик';
+  }
+  return 'Преподаватель';
+}
+
 export default function AdminJourney() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [data, setData] = useState(null);
+  const [catalog, setCatalog] = useState([]);
   const [backfillMsg, setBackfillMsg] = useState('');
+  const [formError, setFormError] = useState('');
   const [detail, setDetail] = useState(null);
   const [detailBusy, setDetailBusy] = useState(false);
+  const [grantBusy, setGrantBusy] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
+
   const [manual, setManual] = useState({
     subjectType: 'teacher',
     subjectId: '',
     titleCode: '',
-    periodKey: '',
     reason: '',
+  });
+
+  const [editCode, setEditCode] = useState('');
+  const [editForm, setEditForm] = useState({
+    title: '',
+    description: '',
+    threshold: '',
+    isActive: true,
+    sortOrder: '',
   });
 
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const overview = await api.journey.adminOverview();
+      const [overview, titles] = await Promise.all([
+        api.journey.adminOverview(),
+        api.journey.titles().catch(() => null),
+      ]);
       setData(overview);
+      const list = Array.isArray(titles)
+        ? titles
+        : [
+            ...(overview?.titles?.teacher || []),
+            ...(overview?.titles?.student || []),
+          ];
+      setCatalog(list);
+      if (!editCode && list[0]?.code) {
+        setEditCode(list[0].code);
+      }
     } catch (err) {
       setError(err?.message || 'Не удалось загрузить Journey');
     } finally {
@@ -48,33 +187,164 @@ export default function AdminJourney() {
     load();
   }, []);
 
+  useEffect(() => {
+    const row = catalog.find((t) => t.code === editCode);
+    if (!row) return;
+    setEditForm({
+      title: row.title || '',
+      description: row.description || '',
+      threshold: row.threshold == null ? '' : String(row.threshold),
+      isActive: row.isActive !== false,
+      sortOrder: row.sortOrder == null ? '' : String(row.sortOrder),
+    });
+  }, [editCode, catalog]);
+
+  const titleOptions = useMemo(() => {
+    const audience = manual.subjectType === 'student' ? 'student' : 'teacher';
+    return catalog.filter((t) => {
+      const aud =
+        t.audience ||
+        (String(t.code || '').startsWith('student_') ? 'student' : 'teacher');
+      return aud === audience && t.isActive !== false;
+    });
+  }, [catalog, manual.subjectType]);
+
+  useEffect(() => {
+    if (!titleOptions.some((t) => t.code === manual.titleCode)) {
+      setManual((s) => ({ ...s, titleCode: titleOptions[0]?.code || '' }));
+    }
+  }, [titleOptions, manual.titleCode]);
+
+  const personOptions = useMemo(() => {
+    if (manual.subjectType === 'student') {
+      return (data?.students || []).map((row) => ({
+        value: row.studentId,
+        label: `${row.name} · ${row.metricValue} пос.`,
+      }));
+    }
+    return (data?.teachers || []).map((row) => ({
+      value: row.teacherId,
+      label: `${row.name} · ${row.metricValue} ур.`,
+    }));
+  }, [data, manual.subjectType]);
+
+  useEffect(() => {
+    if (!personOptions.some((p) => p.value === manual.subjectId)) {
+      setManual((s) => ({ ...s, subjectId: personOptions[0]?.value || '' }));
+    }
+  }, [personOptions, manual.subjectId]);
+
+  const editTitleOptions = useMemo(
+    () =>
+      catalog.map((title) => ({
+        value: title.code,
+        label: `${titleAudienceLabel(title)} · ${title.title}`,
+      })),
+    [catalog],
+  );
+
+  const grantTitleOptions = useMemo(
+    () =>
+      titleOptions.map((title) => ({
+        value: title.code,
+        label:
+          title.threshold != null
+            ? `${title.title} · порог ${title.threshold}`
+            : title.title,
+      })),
+    [titleOptions],
+  );
+
   const runBackfill = async (dryRun) => {
     setBackfillMsg('');
     try {
       const report = await api.journey.backfill({ dryRun });
       setBackfillMsg(
-        `${dryRun ? 'Dry-run' : 'Применено'}: teachers=${report.teachersProcessed}, months=${report.teacherMonthsProcessed}, teacherAwards≈${report.teacherAwardsGranted}, students=${report.studentsProcessed}, studentAwards≈${report.studentAwardsGranted}`,
+        dryRun
+          ? `Проверка: преподавателей ${report.teachersProcessed}, учеников ${report.studentsProcessed}, наград ≈${report.teacherAwardsGranted + report.studentAwardsGranted}`
+          : `Синхронизация выполнена: преподавателей ${report.teachersProcessed}, учеников ${report.studentsProcessed}`,
       );
       if (!dryRun) await load();
     } catch (err) {
-      setBackfillMsg(err?.message || 'Backfill failed');
+      setBackfillMsg(err?.message || 'Не удалось выполнить синхронизацию');
     }
   };
 
   const grantManual = async () => {
+    setFormError('');
     setBackfillMsg('');
+    if (!manual.subjectType || !manual.subjectId || !manual.titleCode) {
+      setFormError('Выберите роль, человека и достижение.');
+      return;
+    }
+    if (manual.reason.trim().length < 3) {
+      setFormError('Укажите причину — не короче 3 символов.');
+      return;
+    }
+    setGrantBusy(true);
     try {
       await api.journey.manualAward({
         subjectType: manual.subjectType,
-        subjectId: manual.subjectId.trim(),
-        titleCode: manual.titleCode.trim(),
-        periodKey: manual.periodKey.trim() || undefined,
+        subjectId: manual.subjectId,
+        titleCode: manual.titleCode,
+        periodKey: 'lifetime',
         reason: manual.reason.trim(),
       });
-      setBackfillMsg('Ручная награда выдана');
+      setBackfillMsg('Особая награда выдана.');
+      setManual((s) => ({ ...s, reason: '' }));
       await load();
     } catch (err) {
-      setBackfillMsg(err?.message || 'Не удалось выдать награду');
+      setFormError(err?.message || 'Не удалось выдать награду');
+    } finally {
+      setGrantBusy(false);
+    }
+  };
+
+  const saveTitle = async () => {
+    setFormError('');
+    setBackfillMsg('');
+    if (!editCode) {
+      setFormError('Выберите достижение для редактирования.');
+      return;
+    }
+    if (!editForm.title.trim()) {
+      setFormError('Название обязательно.');
+      return;
+    }
+    const thresholdRaw = editForm.threshold.trim();
+    const sortRaw = editForm.sortOrder.trim();
+    const payload = {
+      title: editForm.title.trim(),
+      description: editForm.description.trim() || null,
+      isActive: Boolean(editForm.isActive),
+    };
+    if (thresholdRaw === '') {
+      payload.threshold = null;
+    } else {
+      const n = Number(thresholdRaw);
+      if (!Number.isInteger(n) || n < 0) {
+        setFormError('Порог должен быть целым числом ≥ 0.');
+        return;
+      }
+      payload.threshold = n;
+    }
+    if (sortRaw !== '') {
+      const s = Number(sortRaw);
+      if (!Number.isInteger(s)) {
+        setFormError('Порядок сортировки — целое число.');
+        return;
+      }
+      payload.sortOrder = s;
+    }
+    setEditBusy(true);
+    try {
+      await api.journey.updateTitle(editCode, payload);
+      setBackfillMsg('Достижение сохранено.');
+      await load();
+    } catch (err) {
+      setFormError(err?.message || 'Не удалось сохранить достижение');
+    } finally {
+      setEditBusy(false);
     }
   };
 
@@ -113,82 +383,301 @@ export default function AdminJourney() {
     );
   }
 
+  const selectedTitle = catalog.find((t) => t.code === editCode);
+
   return (
     <div
       className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full min-w-0 space-y-6"
       style={JOURNEY_STYLE}
+      data-testid="admin-journey-page"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold">LONGHUA Journey</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Обзор карьерных и ученических достижений. Нажмите на пользователя, чтобы
-            открыть полную коллекцию.
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+            LONGHUA Journey
+          </h1>
+          <p className="text-sm text-muted-foreground max-w-2xl">
+            Управление достижениями: выдайте особую награду, настройте пороги и
+            откройте коллекцию пользователя.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" intent="secondary" onClick={() => runBackfill(true)}>
-            Dry-run backfill
+            Проверить синхронизацию
           </Button>
           <Button type="button" intent="primary" onClick={() => runBackfill(false)}>
-            Применить backfill
+            Синхронизировать награды
           </Button>
         </div>
       </div>
 
-      {backfillMsg && <p className="text-sm text-muted-foreground">{backfillMsg}</p>}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {backfillMsg ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {backfillMsg}
+        </p>
+      ) : null}
+      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {formError ? (
+        <p className="text-sm text-red-600" role="alert">
+          {formError}
+        </p>
+      ) : null}
 
-      <Card className="p-4 space-y-3">
-        <h2 className="font-semibold">Ручная награда</h2>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <select
-            className="h-10 rounded-md border bg-background px-3 text-sm"
-            value={manual.subjectType}
-            onChange={(e) => setManual((s) => ({ ...s, subjectType: e.target.value }))}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="p-4 sm:p-5 space-y-4 border-border/80 shadow-sm">
+          <div>
+            <h2 className="text-lg font-semibold">Выдать особую награду</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Выберите человека и достижение из списка. Период всегда «За всё
+              время».
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel htmlFor="manual-role" hint="Кому выдаём награду">
+              Роль
+            </FieldLabel>
+            <Select
+              value={manual.subjectType}
+              onValueChange={(value) =>
+                setManual((s) => ({
+                  ...s,
+                  subjectType: value,
+                  subjectId: '',
+                  titleCode: '',
+                }))
+              }
+            >
+              <SelectTrigger id="manual-role" data-testid="admin-journey-role">
+                <SelectValue placeholder="Выберите роль" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="teacher">Преподаватель</SelectItem>
+                <SelectItem value="student">Ученик</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel
+              htmlFor="manual-person"
+              hint="Только действующие пользователи из обзора Journey"
+            >
+              {manual.subjectType === 'student' ? 'Ученик' : 'Преподаватель'}
+            </FieldLabel>
+            <SearchableSelect
+              id="manual-person"
+              value={manual.subjectId}
+              onChange={(value) =>
+                setManual((s) => ({ ...s, subjectId: value }))
+              }
+              options={personOptions}
+              placeholder={
+                personOptions.length
+                  ? 'Выберите из списка'
+                  : 'Нет доступных людей'
+              }
+              searchPlaceholder="Начните вводить имя…"
+              emptyText="Никого не найдено"
+              disabled={personOptions.length === 0}
+              testId="admin-journey-person"
+            />
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel
+              htmlFor="manual-title"
+              hint="Активные достижения выбранной роли"
+            >
+              Достижение
+            </FieldLabel>
+            <SearchableSelect
+              id="manual-title"
+              value={manual.titleCode}
+              onChange={(value) =>
+                setManual((s) => ({ ...s, titleCode: value }))
+              }
+              options={grantTitleOptions}
+              placeholder="Выберите достижение"
+              searchPlaceholder="Поиск достижения…"
+              emptyText="Нет достижений"
+              disabled={grantTitleOptions.length === 0}
+              testId="admin-journey-title"
+            />
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel htmlFor="manual-period">Период</FieldLabel>
+            <Input
+              id="manual-period"
+              value="За всё время"
+              readOnly
+              disabled
+              className="bg-muted/40"
+            />
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel htmlFor="manual-reason" hint="Обязательно, минимум 3 символа">
+              Причина *
+            </FieldLabel>
+            <Textarea
+              id="manual-reason"
+              value={manual.reason}
+              onChange={(e) =>
+                setManual((s) => ({ ...s, reason: e.target.value }))
+              }
+              placeholder="Например: особый вклад в сезоне"
+              className="min-h-24"
+            />
+          </div>
+
+          <Button
+            type="button"
+            intent="primary"
+            loading={grantBusy}
+            disabled={grantBusy || !manual.subjectId || !manual.titleCode}
+            onClick={grantManual}
+            data-testid="admin-journey-grant"
           >
-            <option value="teacher">Преподаватель</option>
-            <option value="student">Ученик</option>
-          </select>
-          <Input
-            placeholder="subject UUID"
-            value={manual.subjectId}
-            onChange={(e) => setManual((s) => ({ ...s, subjectId: e.target.value }))}
-          />
-          <Input
-            placeholder="title code"
-            value={manual.titleCode}
-            onChange={(e) => setManual((s) => ({ ...s, titleCode: e.target.value }))}
-          />
-          <Input
-            placeholder="period (обычно lifetime)"
-            value={manual.periodKey}
-            onChange={(e) => setManual((s) => ({ ...s, periodKey: e.target.value }))}
-          />
-          <Input
-            className="sm:col-span-2"
-            placeholder="Причина"
-            value={manual.reason}
-            onChange={(e) => setManual((s) => ({ ...s, reason: e.target.value }))}
-          />
-        </div>
-        <Button type="button" onClick={grantManual}>
-          Выдать
-        </Button>
-      </Card>
+            Выдать награду
+          </Button>
+        </Card>
+
+        <Card className="p-4 sm:p-5 space-y-4 border-border/80 shadow-sm">
+          <div className="flex items-start gap-3">
+            {selectedTitle ? (
+              <JourneyMedal
+                iconKey={selectedTitle.iconKey}
+                threshold={selectedTitle.threshold}
+                earned
+                size="md"
+              />
+            ) : null}
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold">Настройка достижения</h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Измените название, описание, порог и доступность. История выдач
+                не затрагивается.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel htmlFor="edit-code">Достижение</FieldLabel>
+            <SearchableSelect
+              id="edit-code"
+              value={editCode}
+              onChange={setEditCode}
+              options={editTitleOptions}
+              placeholder="Выберите достижение"
+              searchPlaceholder="Поиск достижения…"
+              emptyText="Нет достижений"
+              disabled={editTitleOptions.length === 0}
+              testId="admin-journey-edit-code"
+            />
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel htmlFor="edit-title">Название *</FieldLabel>
+            <Input
+              id="edit-title"
+              value={editForm.title}
+              onChange={(e) =>
+                setEditForm((s) => ({ ...s, title: e.target.value }))
+              }
+            />
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel htmlFor="edit-description">Описание</FieldLabel>
+            <Textarea
+              id="edit-description"
+              value={editForm.description}
+              onChange={(e) =>
+                setEditForm((s) => ({ ...s, description: e.target.value }))
+              }
+              className="min-h-20"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-3">
+              <FieldLabel
+                htmlFor="edit-threshold"
+                hint="Пусто = без числового порога"
+              >
+                Порог
+              </FieldLabel>
+              <NumberInput
+                id="edit-threshold"
+                min={0}
+                step={1}
+                value={editForm.threshold}
+                onChange={(e) =>
+                  setEditForm((s) => ({ ...s, threshold: e.target.value }))
+                }
+                placeholder="Например, 100"
+              />
+            </div>
+            <div className="space-y-3">
+              <FieldLabel htmlFor="edit-sort">Порядок в списке</FieldLabel>
+              <NumberInput
+                id="edit-sort"
+                step={1}
+                value={editForm.sortOrder}
+                onChange={(e) =>
+                  setEditForm((s) => ({ ...s, sortOrder: e.target.value }))
+                }
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5">
+            <div>
+              <p className="text-sm font-medium">Доступно в коллекции</p>
+              <p className="text-xs text-muted-foreground">
+                Выключенные достижения не выдаются автоматически
+              </p>
+            </div>
+            <Switch
+              checked={editForm.isActive}
+              onCheckedChange={(checked) =>
+                setEditForm((s) => ({ ...s, isActive: checked }))
+              }
+              aria-label="Доступно в коллекции"
+            />
+          </div>
+
+          <Button
+            type="button"
+            intent="primary"
+            loading={editBusy}
+            disabled={editBusy || !editCode}
+            onClick={saveTitle}
+            data-testid="admin-journey-save-title"
+          >
+            Сохранить достижение
+          </Button>
+        </Card>
+      </div>
 
       {detail ? (
-        <Card className="p-4 space-y-4" data-testid="admin-journey-detail">
+        <Card
+          className="p-4 sm:p-5 space-y-4 border-border/80 shadow-sm"
+          data-testid="admin-journey-detail"
+        >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">
-                {detail.kind === 'teacher' ? 'Преподаватель' : 'Ученик'}: {detail.name}
+                {detail.kind === 'teacher' ? 'Преподаватель' : 'Ученик'}:{' '}
+                {detail.name}
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
                 {detail.data?.currentTitle?.title || 'Без звания'} ·{' '}
                 {detail.data?.metricValue ?? 0} {detail.data?.metricLabel || ''} ·{' '}
-                {detail.data?.summary?.earned ?? 0}/{detail.data?.summary?.total ?? 0}{' '}
-                достижений
+                {detail.data?.summary?.earned ?? 0}/
+                {detail.data?.summary?.total ?? 0} достижений
               </p>
             </div>
             <Button type="button" intent="outline" onClick={() => setDetail(null)}>
@@ -207,9 +696,12 @@ export default function AdminJourney() {
       ) : null}
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Преподаватели — карьера (lifetime)</h2>
+        <h2 className="text-lg font-semibold">Преподаватели</h2>
         {(data?.teachers || []).length === 0 ? (
-          <EmptyState title="Нет данных" description="Нет преподавателей или уроков." />
+          <EmptyState
+            title="Нет действующих преподавателей"
+            description="В обзоре только активные профили с ролью преподавателя."
+          />
         ) : (
           <div className="space-y-2">
             {data.teachers.map((row) => (
@@ -218,7 +710,7 @@ export default function AdminJourney() {
                 type="button"
                 disabled={detailBusy}
                 onClick={() => openTeacher(row.teacherId, row.name)}
-                className="w-full text-left flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm min-h-11 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                className="w-full text-left flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card px-3 py-2.5 text-sm min-h-11 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
               >
                 <span className="font-medium">{row.name}</span>
                 <div className="flex items-center gap-2">
@@ -234,9 +726,12 @@ export default function AdminJourney() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Ученики (накопительно)</h2>
+        <h2 className="text-lg font-semibold">Ученики</h2>
         {(data?.students || []).length === 0 ? (
-          <EmptyState title="Нет посещений" description="Пока нет учтённых посещений." />
+          <EmptyState
+            title="Нет посещений"
+            description="Показываются только неархивные ученики с подтверждёнными посещениями."
+          />
         ) : (
           <div className="space-y-2">
             {data.students.map((row) => (
@@ -245,7 +740,7 @@ export default function AdminJourney() {
                 type="button"
                 disabled={detailBusy}
                 onClick={() => openStudent(row.studentId, row.name)}
-                className="w-full text-left flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm min-h-11 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                className="w-full text-left flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card px-3 py-2.5 text-sm min-h-11 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
               >
                 <span className="font-medium">{row.name}</span>
                 <div className="flex items-center gap-2">

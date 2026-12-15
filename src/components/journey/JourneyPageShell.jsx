@@ -9,7 +9,7 @@ import {
   JourneySummaryHero,
   PageLoading,
 } from '@/design-system';
-import { journeyIconFallbackSrc, journeyIconSrc } from '@/lib/journey-icons';
+import { JourneyMedal } from '@/design-system/domain/JourneyMedal';
 import { cn } from '@/lib/utils';
 
 const JOURNEY_STYLE = {
@@ -18,14 +18,6 @@ const JOURNEY_STYLE = {
 };
 
 function CongratsOverlay({ items, onAck }) {
-  const [iconSrc, setIconSrc] = useState(
-    journeyIconSrc(items?.[0]?.title?.iconKey),
-  );
-
-  useEffect(() => {
-    setIconSrc(journeyIconSrc(items?.[0]?.title?.iconKey));
-  }, [items]);
-
   if (!items?.length) return null;
   const first = items[0];
 
@@ -46,16 +38,11 @@ function CongratsOverlay({ items, onAck }) {
         }}
       >
         <div className="flex items-start gap-4">
-          <img
-            src={iconSrc}
-            alt=""
-            width={72}
-            height={72}
-            className="h-[4.5rem] w-[4.5rem] rounded-xl object-cover border border-[color-mix(in_srgb,var(--journey-gold)_50%,transparent)] select-none"
-            onError={() =>
-              setIconSrc(journeyIconFallbackSrc(first.title?.iconKey))
-            }
-            aria-hidden
+          <JourneyMedal
+            iconKey={first.title?.iconKey}
+            threshold={first.title?.threshold}
+            earned
+            size="md"
           />
           <div className="min-w-0 space-y-1">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

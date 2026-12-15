@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { Badge, Card } from '@/design-system';
-import { journeyIconFallbackSrc, journeyIconSrc } from '@/lib/journey-icons';
+import { JourneyMedal } from '@/design-system/domain/JourneyMedal';
 
 /**
  * Presentational title/award card for LONGHUA Journey.
@@ -13,7 +12,6 @@ export function JourneyTitleCard({
   metricValue = null,
   highlight = false,
 }) {
-  const [src, setSrc] = useState(journeyIconSrc(title?.iconKey));
   const when = awardedAt
     ? new Date(awardedAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
     : null;
@@ -31,14 +29,11 @@ export function JourneyTitleCard({
       }}
     >
       <div className="flex items-start gap-3">
-        <img
-          src={src}
-          alt=""
-          width={48}
-          height={48}
-          className="h-12 w-12 shrink-0 rounded-lg object-cover select-none border border-border/60"
-          onError={() => setSrc(journeyIconFallbackSrc(title?.iconKey))}
-          aria-hidden
+        <JourneyMedal
+          iconKey={title?.iconKey}
+          threshold={title?.threshold}
+          earned
+          size="md"
         />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">

@@ -6,12 +6,29 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
+const ICON_KEYS = [
+  'panda_novice',
+  'brush_tamer',
+  'dragon_trainer',
+  'bamboo_keeper',
+  'five_tones',
+  'sky_dragon',
+  'longhua_legend',
+  'panda',
+  'bamboo',
+  'dragon_disciple',
+  'jade_sage',
+  'ascended_dragon',
+  'legend',
+];
+
 describe('LONGHUA Journey achievement collection UI', () => {
   it('exposes WoW-style journey domain components from design-system', () => {
     const index = readFileSync(join(root, 'src/design-system/index.js'), 'utf8');
     assert.match(index, /JourneyAchievementCard/);
     assert.match(index, /JourneySummaryHero/);
     assert.match(index, /JourneyProgress/);
+    assert.match(index, /JourneyMedal/);
   });
 
   it('Journey page shows locked and earned achievements with category filters', () => {
@@ -27,33 +44,50 @@ describe('LONGHUA Journey achievement collection UI', () => {
     assert.match(shell, /JourneyAchievementCard/);
     assert.match(shell, /categoryId/);
     assert.match(shell, /CongratsOverlay|journey-congrats/);
+    assert.match(shell, /JourneyMedal/);
     assert.match(card, /Не получено/);
     assert.match(card, /data-status/);
     assert.match(card, /status === 'earned'/);
+    assert.match(card, /JourneyMedal/);
   });
 
-  it('ships WebP collectible icons for active lifetime titles', () => {
-    const keys = [
-      'panda_novice',
-      'brush_tamer',
-      'dragon_trainer',
-      'bamboo_keeper',
-      'five_tones',
-      'sky_dragon',
-      'longhua_legend',
-      'panda',
-      'bamboo',
-      'dragon_disciple',
-      'jade_sage',
-      'ascended_dragon',
-      'legend',
-    ];
-    for (const key of keys) {
+  it('ships circular medal WebP crops for all active lifetime titles', () => {
+    for (const key of ICON_KEYS) {
       assert.equal(
         existsSync(join(root, `public/brand/journey/${key}.webp`)),
         true,
-        `missing icon ${key}.webp`,
+        `missing square icon ${key}.webp`,
+      );
+      assert.equal(
+        existsSync(join(root, `public/brand/journey/medals/${key}.webp`)),
+        true,
+        `missing medal crop ${key}.webp`,
       );
     }
+  });
+
+  it('JourneyMedal prefers medal crops and metal tones', () => {
+    const medal = readFileSync(
+      join(root, 'src/design-system/domain/JourneyMedal.jsx'),
+      'utf8',
+    );
+    const icons = readFileSync(join(root, 'src/lib/journey-icons.js'), 'utf8');
+    assert.match(medal, /journey-medal/);
+    assert.match(medal, /rounded-full/);
+    assert.match(medal, /object-cover/);
+    assert.match(icons, /\/brand\/journey\/medals\//);
+    assert.match(icons, /journeyMedalTone/);
+  });
+
+  it('AdminJourney uses human-readable selects instead of raw codes', () => {
+    const page = readFileSync(join(root, 'src/pages/AdminJourney.jsx'), 'utf8');
+    assert.match(page, /Преподаватель/);
+    assert.match(page, /Ученик/);
+    assert.match(page, /SearchableSelect|SelectItem/);
+    assert.match(page, /admin-journey-person/);
+    assert.match(page, /admin-journey-title/);
+    assert.match(page, /За всё время/);
+    assert.match(page, /Доступно в коллекции/);
+    assert.doesNotMatch(page, /placeholder=["']teacherId|UUID|uuid/);
   });
 });

@@ -1,25 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Card } from '@/design-system';
-import { journeyIconFallbackSrc, journeyIconSrc } from '@/lib/journey-icons';
+import { JourneyMedal } from '@/design-system/domain/JourneyMedal';
 import { cn } from '@/lib/utils';
-
-function MiniIcon({ iconKey, earned }) {
-  const [src, setSrc] = useState(journeyIconSrc(iconKey));
-  return (
-    <img
-      src={src}
-      alt=""
-      width={40}
-      height={40}
-      className={cn(
-        'h-10 w-10 rounded-lg object-cover border border-border/70',
-        !earned && 'grayscale opacity-60',
-      )}
-      onError={() => setSrc(journeyIconFallbackSrc(iconKey))}
-      aria-hidden
-    />
-  );
-}
 
 /**
  * Top summary for «Мой путь»: title, completion ring, recent awards.
@@ -161,7 +143,12 @@ export function JourneySummaryHero({
               <ul className="flex flex-wrap justify-center sm:justify-start gap-2">
                 {recentAwards.slice(0, 5).map((award) => (
                   <li key={award.id} className="flex items-center gap-2 rounded-xl border border-border/70 bg-card/80 px-2 py-1.5 max-w-full">
-                    <MiniIcon iconKey={award.title?.iconKey} earned />
+                    <JourneyMedal
+                      iconKey={award.title?.iconKey}
+                      threshold={award.title?.threshold}
+                      earned
+                      size="sm"
+                    />
                     <span className="text-xs font-medium text-foreground truncate max-w-[9rem]">
                       {award.title?.title || award.titleCode}
                     </span>

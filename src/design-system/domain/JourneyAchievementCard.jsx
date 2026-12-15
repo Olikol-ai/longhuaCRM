@@ -1,10 +1,9 @@
-import { useState } from 'react';
 import { Badge, Card } from '@/design-system';
-import { journeyIconFallbackSrc, journeyIconSrc } from '@/lib/journey-icons';
+import { JourneyMedal } from '@/design-system/domain/JourneyMedal';
 import { cn } from '@/lib/utils';
 
 /**
- * WoW-inspired achievement card: earned (full color) or locked (desaturated).
+ * WoW-inspired achievement card: earned (full color) or locked (muted medal).
  */
 export function JourneyAchievementCard({
   achievement,
@@ -14,7 +13,6 @@ export function JourneyAchievementCard({
   const title = achievement?.title;
   const earned = achievement?.status === 'earned';
   const progress = achievement?.progress;
-  const [src, setSrc] = useState(journeyIconSrc(title?.iconKey));
   const when = achievement?.awardedAt
     ? new Date(achievement.awardedAt).toLocaleString('ru-RU', {
         timeZone: 'Europe/Moscow',
@@ -43,27 +41,12 @@ export function JourneyAchievementCard({
       )}
     >
       <div className="flex gap-3 sm:gap-4">
-        <div
-          className={cn(
-            'relative shrink-0 rounded-xl overflow-hidden border',
-            earned
-              ? 'border-[color-mix(in_srgb,var(--journey-gold)_60%,transparent)] shadow-[0_0_0_1px_color-mix(in_srgb,var(--journey-gold)_25%,transparent)]'
-              : 'border-border/60',
-          )}
-        >
-          <img
-            src={src}
-            alt=""
-            width={72}
-            height={72}
-            className={cn(
-              'h-[4.5rem] w-[4.5rem] object-cover select-none',
-              !earned && 'grayscale opacity-55 contrast-75',
-            )}
-            onError={() => setSrc(journeyIconFallbackSrc(title?.iconKey))}
-            aria-hidden
-          />
-        </div>
+        <JourneyMedal
+          iconKey={title?.iconKey}
+          threshold={title?.threshold}
+          earned={earned}
+          size="md"
+        />
 
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
