@@ -257,9 +257,10 @@ start_systemd_runtime() {
   if ! systemd_runtime_available; then
     return 1
   fi
-  log "Starting Longhua stack via systemd unit longhua.service (npm run dev)"
+  log "Starting Longhua stack via systemd unit longhua.service (production npm run start)"
   if ! sudo -n systemctl start longhua.service >/dev/null 2>&1; then
-    die "Failed to start longhua.service (need passwordless systemctl — re-run: sudo ./scripts/install-longhua-systemd.sh)"
+    log "WARNING: could not start longhua.service via passwordless sudo — will fall back to screen runtime"
+    return 1
   fi
   # Wait until screen session exists (unit creates it)
   local elapsed=0
@@ -271,7 +272,8 @@ start_systemd_runtime() {
     sleep 1
     elapsed=$((elapsed + 1))
   done
-  die "longhua.service started but screen session '$SCREEN_NAME' did not appear"
+  log "WARNING: longhua.service started but screen session '$SCREEN_NAME' did not appear — falling back"
+  return 1
 }
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
