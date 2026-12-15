@@ -363,4 +363,75 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
     expect(second.body.teacher_awards_granted).toBe(0);
     expect(second.body.student_awards_granted).toBe(0);
   });
+
+  it('admin overview and backfill exclude inactive teachers and archived students', async () => {
+    const active = await createTeacher('ActiveVis');
+    const inactive = await createTeacher('InactiveVis');
+
+    await api(app)
+      .patch(`/api/teachers/${inactive.teacherId}`)
+      .set(authHeader(adminToken))
+      .send({ status: 'inactive' })
+      .expect(200);
+
+    const archivedStudent = await createStudent('Archived Journey Student', active.teacherId);
+    // Visit first (complete auto-marks attended), then archive so metric>0 would have listed them before the filter.
+    const lessonId = await createLesson({
+      teacherId: active.teacherId,
+      studentId: archivedStudent,
+      date: dayInCurrentMonth(12),
+      startTime: '15:00',
+    });
+    await completeLesson(lessonId);
+    await api(app)
+      .patch(`/api/students/${archivedStudent}/archive`)
+      .set(authHeader(adminToken))
+      .send({ archived: true })
+      .expect((res) => expect(res.status).toBeLessThan(300));
+
+    const overview = await api(app)
+      .get('/api/journey/admin/overview')
+      .set(authHeader(adminToken))
+      .expect(200);
+
+    const teacherIds = (
+      overview.body.teachers as Array<{ teacher_id: string }>
+    ).map((row) => row.teacher_id);
+    expect(teacherIds).toContain(active.teacherId);
+    expect(teacherIds).not.toContain(inactive.teacherId);
+
+    const studentIds = (
+      overview.body.students as Array<{ student_id: string }>
+    ).map((row) => row.student_id);
+    expect(studentIds).not.toContain(archivedStudent);
+
+    const beforeAwards = await api(app)
+      .get(`/api/journey/admin/teachers/${inactive.teacherId}`)
+      .set(authHeader(adminToken))
+      .expect(200);
+
+    const backfill = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=false')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(backfill.status);
+
+    const afterAwards = await api(app)
+      .get(`/api/journey/admin/teachers/${inactive.teacherId}`)
+      .set(authHeader(adminToken))
+      .expect(200);
+
+    // Existing history untouched; inactive teacher not re-listed in overview.
+    expect((afterAwards.body.awards as unknown[]).length).toBe(
+      (beforeAwards.body.awards as unknown[]).length,
+    );
+
+    const overview2 = await api(app)
+      .get('/api/journey/admin/overview')
+      .set(authHeader(adminToken))
+      .expect(200);
+    const teacherIds2 = (
+      overview2.body.teachers as Array<{ teacher_id: string }>
+    ).map((row) => row.teacher_id);
+    expect(teacherIds2).not.toContain(inactive.teacherId);
+  });
 });

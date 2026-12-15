@@ -4,10 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { normalizeRole } from '../../common/constants/roles';
 import { JwtPayload } from '../auth/auth.service';
 import { TeacherEntity } from '../teachers/entities/teacher.entity';
+import { TeachersService } from '../teachers/teachers.service';
 import { StudentEntity } from '../students/entities/student.entity';
 import { JourneyAwardsService } from './journey-awards.service';
 import { JourneyBackfillService } from './journey-backfill.service';
@@ -22,6 +23,7 @@ export class JourneyService {
     private readonly awards: JourneyAwardsService,
     private readonly sync: JourneySyncService,
     private readonly backfill: JourneyBackfillService,
+    private readonly teachersService: TeachersService,
     @InjectRepository(TeacherEntity)
     private readonly teacherRepo: Repository<TeacherEntity>,
     @InjectRepository(StudentEntity)
@@ -370,7 +372,8 @@ export class JourneyService {
   async adminOverview() {
     const teacherTitles = await this.awards.listActiveTitles('teacher');
     const studentTitles = await this.awards.listActiveTitles('student');
-    const teachers = await this.teacherRepo.find({ select: ['id', 'name'] });
+    // Same SSOT as CRM teacher directories — inactive / unlinked / non-teacher roles excluded.
+    const teachers = await this.teachersService.findActive();
     const periodKey = this.metrics.teacherPeriodKey();
     type OverviewTitle = ReturnType<JourneyService['serializeTitle']>;
     const teacherRows: Array<{
@@ -397,8 +400,10 @@ export class JourneyService {
     }
     teacherRows.sort((a, b) => b.metricValue - a.metricValue);
 
+    // Active (non-inactive) and non-archived students only — history retained in DB.
     const students = await this.studentRepo.find({
       select: ['id', 'name'],
+      where: { status: Not('inactive'), isArchived: false },
       take: 500,
       order: { name: 'ASC' },
     });

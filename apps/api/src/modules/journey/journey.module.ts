@@ -5,6 +5,7 @@ import { LessonEntity } from '../lessons/entities/lesson.entity';
 import { AttendanceEntity } from '../lessons/entities/attendance.entity';
 import { TeacherEntity } from '../teachers/entities/teacher.entity';
 import { StudentEntity } from '../students/entities/student.entity';
+import { TeachersModule } from '../teachers/teachers.module';
 import { JourneyAwardsService } from './journey-awards.service';
 import { JourneyBackfillService } from './journey-backfill.service';
 import { JourneyMetricsService } from './journey-metrics.service';
@@ -15,6 +16,7 @@ import { JourneyAdminController } from './journey-admin.controller';
 
 @Module({
   imports: [
+    TeachersModule,
     TypeOrmModule.forFeature([
       ...JOURNEY_ENTITIES,
       LessonEntity,

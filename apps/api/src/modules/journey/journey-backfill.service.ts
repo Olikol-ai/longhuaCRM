@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { TeacherEntity } from '../teachers/entities/teacher.entity';
+import { Not, Repository } from 'typeorm';
+import { TeachersService } from '../teachers/teachers.service';
 import { StudentEntity } from '../students/entities/student.entity';
 import { JourneyAwardsService } from './journey-awards.service';
 import { JourneyMetricsService } from './journey-metrics.service';
@@ -21,10 +21,9 @@ export class JourneyBackfillService {
   private readonly logger = new Logger(JourneyBackfillService.name);
 
   constructor(
-    @InjectRepository(TeacherEntity)
-    private readonly teacherRepo: Repository<TeacherEntity>,
     @InjectRepository(StudentEntity)
     private readonly studentRepo: Repository<StudentEntity>,
+    private readonly teachersService: TeachersService,
     private readonly metrics: JourneyMetricsService,
     private readonly awards: JourneyAwardsService,
   ) {}
@@ -43,7 +42,8 @@ export class JourneyBackfillService {
 
     await this.awards.ensureCatalog();
 
-    const teachers = await this.teacherRepo.find({ select: ['id', 'name'] });
+    // Only CRM-active teachers (status + linked active teacher user).
+    const teachers = await this.teachersService.findActive();
     const teacherTitles = await this.awards.listActiveTitles('teacher');
     for (const teacher of teachers) {
       report.teachersProcessed += 1;
@@ -68,7 +68,11 @@ export class JourneyBackfillService {
       report.teacherAwardsGranted += granted.length;
     }
 
-    const students = await this.studentRepo.find({ select: ['id', 'name'] });
+    // Non-inactive, non-archived students only — do not invent visits or touch history.
+    const students = await this.studentRepo.find({
+      select: ['id', 'name'],
+      where: { status: Not('inactive'), isArchived: false },
+    });
     for (const student of students) {
       report.studentsProcessed += 1;
       const count = await this.metrics.countStudentAttendedLifetime(student.id);
