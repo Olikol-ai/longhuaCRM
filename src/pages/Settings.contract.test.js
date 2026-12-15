@@ -19,14 +19,14 @@ describe('Settings role display', () => {
   it('Settings page uses getRoleLabel and never falls back to raw role keys', () => {
     const source = readFileSync(join(__dirname, 'Settings.jsx'), 'utf8');
     assert.match(source, /getRoleLabel/);
-    assert.match(source, /settings-role-label/);
     assert.match(source, /settings-role-badge/);
     // Must not fall back to user.role in JSX display (shows "tutor" raw).
     assert.doesNotMatch(source, /roleLabel\[user\.role\]\s*\|\|\s*user\.role/);
     assert.doesNotMatch(source, /roleLabel\[user\.role\]\s*\|\|\s*["']—["']/);
-    // UUID only for admin technical section.
+    // Compact settings: no chat privacy / certificate UI entry points.
+    assert.doesNotMatch(source, /chatsApi|Приватность|Чёрный список|Сертификаты|Сообщения/);
     assert.match(source, /isAdmin &&/);
-    assert.match(source, /Техническая информация/);
+    assert.match(source, /Экспорт данных/);
     // Avatar UI is theme-agnostic (no dark/light-only avatar markup).
     assert.match(source, /AvatarEditor/);
     assert.doesNotMatch(source, /bg-gradient-to-br from-primary to-brand-active/);
