@@ -1,62 +1,118 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/api';
 import {
   Button,
   EmptyState,
   ErrorState,
+  JourneyAchievementCard,
   JourneyProgress,
-  JourneyTitleCard,
+  JourneySummaryHero,
   PageLoading,
 } from '@/design-system';
+import { journeyIconFallbackSrc, journeyIconSrc } from '@/lib/journey-icons';
+import { cn } from '@/lib/utils';
 
 const JOURNEY_STYLE = {
   ['--journey-jade']: '#1f7a5c',
   ['--journey-gold']: '#c9a227',
 };
 
-function CongratsBanner({ items, onAck }) {
+function CongratsOverlay({ items, onAck }) {
+  const [iconSrc, setIconSrc] = useState(
+    journeyIconSrc(items?.[0]?.title?.iconKey),
+  );
+
+  useEffect(() => {
+    setIconSrc(journeyIconSrc(items?.[0]?.title?.iconKey));
+  }, [items]);
+
   if (!items?.length) return null;
   const first = items[0];
+
   return (
     <div
-      className="rounded-xl p-4 sm:p-5 border space-y-3 animate-in fade-in duration-500"
-      style={{
-        borderColor: 'color-mix(in srgb, var(--journey-gold) 50%, transparent)',
-        background:
-          'linear-gradient(135deg, color-mix(in srgb, var(--journey-gold) 20%, transparent), color-mix(in srgb, var(--journey-jade) 14%, transparent))',
-      }}
-      role="status"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/40 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="journey-congrats-title"
+      data-testid="journey-congrats-overlay"
     >
-      <p className="text-sm font-medium text-muted-foreground">Поздравляем!</p>
-      <p className="text-lg font-bold text-foreground">
-        Вы достигли нового уровня — {first.title?.title || first.titleCode}!
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Метрика на момент награды: {first.metricValue}
-        {first.periodKey && first.periodKey !== 'lifetime'
-          ? ` · период ${first.periodKey}`
-          : ''}
-      </p>
-      <Button type="button" onClick={onAck}>
-        Отлично
-      </Button>
+      <div
+        className="w-full max-w-md rounded-2xl border shadow-xl p-5 sm:p-6 space-y-4 animate-in fade-in zoom-in-95 duration-300"
+        style={{
+          borderColor: 'color-mix(in srgb, var(--journey-gold) 55%, transparent)',
+          background:
+            'linear-gradient(160deg, color-mix(in srgb, var(--journey-gold) 18%, var(--card)), var(--card))',
+        }}
+      >
+        <div className="flex items-start gap-4">
+          <img
+            src={iconSrc}
+            alt=""
+            width={72}
+            height={72}
+            className="h-[4.5rem] w-[4.5rem] rounded-xl object-cover border border-[color-mix(in_srgb,var(--journey-gold)_50%,transparent)] select-none"
+            onError={() =>
+              setIconSrc(journeyIconFallbackSrc(first.title?.iconKey))
+            }
+            aria-hidden
+          />
+          <div className="min-w-0 space-y-1">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Новое достижение
+            </p>
+            <h2
+              id="journey-congrats-title"
+              className="text-lg sm:text-xl font-bold text-foreground"
+            >
+              {first.title?.title || first.titleCode}
+            </h2>
+            {first.title?.description ? (
+              <p className="text-sm text-muted-foreground">
+                {first.title.description}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <p className="text-sm text-foreground">
+          Поздравляем! Достижение добавлено в вашу коллекцию.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" intent="primary" onClick={onAck}>
+            Отлично
+          </Button>
+          <Button
+            type="button"
+            intent="outline"
+            onClick={() => {
+              onAck();
+              const el = document.getElementById(
+                `journey-achievement-anchor-${first.titleCode}`,
+              );
+              el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
+          >
+            К достижению
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
 
 /**
- * Shared LONGHUA Journey page for teacher/student.
- * @param {{ title: string, subtitle: string, periodLabelBuilder?: (data: object) => string|null, showHistoryMonths?: boolean }} props
+ * Shared LONGHUA Journey page for teacher/student — summary + full collection.
  */
 export default function JourneyPageShell({
   title,
   subtitle,
   periodLabelBuilder,
-  showHistoryMonths = true,
+  showHistoryMonths = false,
 }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [data, setData] = useState(null);
+  const [categoryId, setCategoryId] = useState('all');
 
   const load = async () => {
     setLoading(true);
@@ -85,6 +141,19 @@ export default function JourneyPageShell({
     }
   };
 
+  const achievements = data?.achievements || [];
+  const categories = data?.categories || [];
+  const summary = data?.summary || {
+    earned: 0,
+    total: achievements.length,
+    percent: 0,
+  };
+
+  const filtered = useMemo(() => {
+    if (categoryId === 'all') return achievements;
+    return achievements.filter((row) => row.categoryId === categoryId);
+  }, [achievements, categoryId]);
+
   if (loading) return <PageLoading label="Загрузка пути LONGHUA" />;
   if (error && !data) {
     return (
@@ -94,24 +163,30 @@ export default function JourneyPageShell({
     );
   }
 
-  // Active collection only: lifetime awards (legacy monthly rows stay in DB, not shown as current).
-  const awards = (data?.periodAwards?.length
-    ? data.periodAwards
-    : (data?.awards || []).filter((a) => !a.periodKey || a.periodKey === 'lifetime'));
   const periodLabel = periodLabelBuilder?.(data) ?? null;
 
   return (
     <div
-      className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto w-full min-w-0 space-y-6"
+      className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto w-full min-w-0 space-y-6"
       style={JOURNEY_STYLE}
+      data-testid="journey-page"
     >
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-foreground">{title}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>
-        {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
-      </div>
+      <CongratsOverlay items={data?.congratulations} onAck={ack} />
 
-      <CongratsBanner items={data?.congratulations} onAck={ack} />
+      <JourneySummaryHero
+        heading={title || 'Мой путь'}
+        currentTitle={data?.currentTitle}
+        metricValue={data?.metricValue ?? 0}
+        metricLabel={data?.metricLabel || ''}
+        summary={summary}
+        recentAwards={data?.recentAwards || []}
+        periodLabel={periodLabel}
+      />
+
+      {subtitle ? (
+        <p className="text-sm text-muted-foreground -mt-2">{subtitle}</p>
+      ) : null}
+      {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
       <JourneyProgress
         metricValue={data?.metricValue ?? 0}
@@ -119,51 +194,119 @@ export default function JourneyPageShell({
         currentTitle={data?.currentTitle}
         nextTitle={data?.nextTitle}
         remaining={data?.remaining}
-        periodLabel={periodLabel}
+        periodLabel="Следующее звание"
       />
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-foreground">Коллекция наград</h2>
-        {awards.length === 0 ? (
+      {categories.length > 0 ? (
+        <section className="space-y-3" data-testid="journey-categories">
+          <h2 className="text-lg font-semibold text-foreground">Категории</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryId(cat.id)}
+                className={cn(
+                  'text-left rounded-2xl border p-4 min-h-11 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40',
+                  categoryId === cat.id
+                    ? 'border-[color-mix(in_srgb,var(--journey-gold)_55%,var(--border))] bg-[color-mix(in_srgb,var(--journey-jade)_12%,var(--card))]'
+                    : 'border-border/80 bg-card hover:bg-muted/40',
+                )}
+              >
+                <p className="font-semibold text-foreground">{cat.name}</p>
+                {cat.description ? (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {cat.description}
+                  </p>
+                ) : null}
+                <p className="text-sm text-foreground mt-2 tabular-nums">
+                  {cat.earned} / {cat.total} · {cat.percent}%
+                </p>
+                <div className="mt-2 h-2 rounded-full overflow-hidden bg-muted">
+                  <div
+                    className="h-full rounded-full bg-brand motion-safe:transition-[width] motion-safe:duration-500"
+                    style={{ width: `${Math.min(100, cat.percent || 0)}%` }}
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="space-y-3" data-testid="journey-achievements">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">Достижения</h2>
+            <p className="text-sm text-muted-foreground">
+              Все доступные награды — полученные и ещё впереди.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              intent={categoryId === 'all' ? 'primary' : 'outline'}
+              onClick={() => setCategoryId('all')}
+            >
+              Все
+            </Button>
+            {categories.map((cat) => (
+              <Button
+                key={cat.id}
+                type="button"
+                size="sm"
+                intent={categoryId === cat.id ? 'primary' : 'outline'}
+                onClick={() => setCategoryId(cat.id)}
+              >
+                {cat.name}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {filtered.length === 0 ? (
           <EmptyState
-            title="Пока нет наград"
-            description="Продолжайте занятия — титулы появятся здесь."
+            title="Нет достижений в этой категории"
+            description="Выберите другую категорию или продолжайте занятия."
           />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            {awards.map((award) => (
-              <JourneyTitleCard
-                key={award.id}
-                title={award.title}
-                periodKey={award.periodKey}
-                awardedAt={award.awardedAt}
-                source={award.source}
-                metricValue={award.metricValue}
-              />
+            {filtered.map((achievement) => (
+              <div
+                key={achievement.code}
+                id={`journey-achievement-anchor-${achievement.code}`}
+              >
+                <JourneyAchievementCard achievement={achievement} />
+              </div>
             ))}
           </div>
         )}
       </section>
 
-      {showHistoryMonths
-        && data?.subjectType === 'teacher'
-        && Array.isArray(data.historyMonths)
-        && data.historyMonths.length > 0 && (
+      {showHistoryMonths &&
+      data?.subjectType === 'teacher' &&
+      Array.isArray(data.historyMonths) &&
+      data.historyMonths.length > 0 ? (
         <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-foreground">История по месяцам</h2>
+          <h2 className="text-lg font-semibold text-foreground">
+            История по месяцам
+          </h2>
           <div className="space-y-2">
             {data.historyMonths.map((month) => (
               <div
                 key={month.periodKey}
-                className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm"
+                className="flex items-center justify-between rounded-xl border px-3 py-2 text-sm"
               >
                 <span className="font-medium">{month.periodKey}</span>
-                <span className="text-muted-foreground">{month.count} уроков</span>
+                <span className="text-muted-foreground">
+                  {month.count} уроков
+                </span>
               </div>
             ))}
           </div>
         </section>
-      )}
+      ) : null}
     </div>
   );
 }

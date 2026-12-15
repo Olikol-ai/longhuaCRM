@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { Badge, Card } from '@/design-system';
+import { journeyIconFallbackSrc, journeyIconSrc } from '@/lib/journey-icons';
 
 /**
  * Presentational title/award card for LONGHUA Journey.
- * @param {{ title?: { title?: string, description?: string|null, iconKey?: string|null, threshold?: number|null }, periodKey?: string|null, awardedAt?: string|Date|null, source?: string|null, metricValue?: number|null, highlight?: boolean }} props
  */
 export function JourneyTitleCard({
   title,
@@ -12,8 +13,7 @@ export function JourneyTitleCard({
   metricValue = null,
   highlight = false,
 }) {
-  const iconKey = title?.iconKey || 'seedling';
-  const iconSrc = `/brand/journey/${iconKey}.svg`;
+  const [src, setSrc] = useState(journeyIconSrc(title?.iconKey));
   const when = awardedAt
     ? new Date(awardedAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })
     : null;
@@ -32,16 +32,19 @@ export function JourneyTitleCard({
     >
       <div className="flex items-start gap-3">
         <img
-          src={iconSrc}
+          src={src}
           alt=""
-          width={40}
-          height={40}
-          className="shrink-0 select-none"
+          width={48}
+          height={48}
+          className="h-12 w-12 shrink-0 rounded-lg object-cover select-none border border-border/60"
+          onError={() => setSrc(journeyIconFallbackSrc(title?.iconKey))}
           aria-hidden
         />
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-semibold text-foreground">{title?.title || 'Титул'}</p>
+            <p className="font-semibold text-foreground">
+              {title?.title || 'Титул'}
+            </p>
             {source === 'manual' && <Badge variant="secondary">Особая</Badge>}
             {periodKey && periodKey !== 'lifetime' && (
               <Badge variant="outline">{periodKey}</Badge>
