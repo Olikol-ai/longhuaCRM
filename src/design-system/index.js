@@ -124,6 +124,7 @@ export { JourneyProgress } from '@/design-system/domain/JourneyProgress';
 export { JourneyAchievementCard } from '@/design-system/domain/JourneyAchievementCard';
 export { JourneySummaryHero } from '@/design-system/domain/JourneySummaryHero';
 export { JourneyMedal } from '@/design-system/domain/JourneyMedal';
+export { JourneyTopTitle } from '@/design-system/domain/JourneyTopTitle';
 
 export { default as PageShell } from '@/components/responsive/PageShell';
 export { default as PageHeader } from '@/components/responsive/PageHeader';

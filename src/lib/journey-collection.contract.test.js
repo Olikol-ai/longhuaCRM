@@ -29,6 +29,7 @@ describe('LONGHUA Journey achievement collection UI', () => {
     assert.match(index, /JourneySummaryHero/);
     assert.match(index, /JourneyProgress/);
     assert.match(index, /JourneyMedal/);
+    assert.match(index, /JourneyTopTitle/);
   });
 
   it('Journey page shows locked and earned achievements with category filters', () => {
@@ -41,6 +42,8 @@ describe('LONGHUA Journey achievement collection UI', () => {
       'utf8',
     );
     assert.match(shell, /JourneySummaryHero/);
+    assert.match(shell, /JourneyTopTitle/);
+    assert.match(shell, /pickHighestEarnedAchievement/);
     assert.match(shell, /JourneyAchievementCard/);
     assert.match(shell, /categoryId/);
     assert.match(shell, /CongratsOverlay|journey-congrats/);

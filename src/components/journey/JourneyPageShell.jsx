@@ -7,9 +7,11 @@ import {
   JourneyAchievementCard,
   JourneyProgress,
   JourneySummaryHero,
+  JourneyTopTitle,
   PageLoading,
 } from '@/design-system';
 import { JourneyMedal } from '@/design-system/domain/JourneyMedal';
+import { pickHighestEarnedAchievement } from '@/lib/journey-highest-earned';
 import { cn } from '@/lib/utils';
 
 const JOURNEY_STYLE = {
@@ -141,6 +143,11 @@ export default function JourneyPageShell({
     return achievements.filter((row) => row.categoryId === categoryId);
   }, [achievements, categoryId]);
 
+  const topAchievement = useMemo(
+    () => pickHighestEarnedAchievement(achievements),
+    [achievements],
+  );
+
   if (loading) return <PageLoading label="Загрузка пути LONGHUA" />;
   if (error && !data) {
     return (
@@ -151,6 +158,10 @@ export default function JourneyPageShell({
   }
 
   const periodLabel = periodLabelBuilder?.(data) ?? null;
+  const emptyTopHint =
+    data?.subjectType === 'student'
+      ? 'Подтвердите посещения — и здесь появится ваше главное достижение по посещаемости.'
+      : 'Проведите занятия — и здесь появится ваше главное достижение за преподавание.';
 
   return (
     <div
@@ -160,14 +171,30 @@ export default function JourneyPageShell({
     >
       <CongratsOverlay items={data?.congratulations} onAck={ack} />
 
+      <div className="space-y-2">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+          {title || 'Мой путь'}
+        </h1>
+        {periodLabel ? (
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            {periodLabel}
+          </p>
+        ) : null}
+      </div>
+
+      <JourneyTopTitle
+        achievement={topAchievement}
+        emptyHint={emptyTopHint}
+      />
+
       <JourneySummaryHero
-        heading={title || 'Мой путь'}
+        heading="Обзор коллекции"
         currentTitle={data?.currentTitle}
         metricValue={data?.metricValue ?? 0}
         metricLabel={data?.metricLabel || ''}
         summary={summary}
         recentAwards={data?.recentAwards || []}
-        periodLabel={periodLabel}
+        periodLabel={null}
       />
 
       {subtitle ? (
