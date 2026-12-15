@@ -20,7 +20,7 @@ const LINKS = [
 ];
 
 /**
- * Quick navigation strip for everyday teacher tasks.
+ * Uniform quick-action cards for everyday teacher tasks.
  */
 export default function TeacherQuickLinks() {
   return (
@@ -29,14 +29,16 @@ export default function TeacherQuickLinks() {
         <Link
           key={page}
           to={createPageUrl(page)}
-          className="group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 rounded-xl"
+          className="group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 rounded-2xl"
         >
-          <Card className="h-full p-3 sm:p-4 transition-colors group-hover:bg-muted/40 group-hover:border-brand/30">
-            <div className="flex flex-col items-start gap-2 min-h-11">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-soft text-brand">
+          <Card className="h-full min-h-[5.5rem] p-3 sm:p-4 border-border/80 shadow-sm transition-colors group-hover:bg-muted/40 group-hover:border-brand/30">
+            <div className="flex h-full flex-col items-start justify-between gap-3">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-brand-soft text-brand">
                 <Icon className="h-4 w-4" aria-hidden />
               </span>
-              <span className="text-sm font-medium text-foreground">{label}</span>
+              <span className="text-sm font-medium leading-snug text-foreground">
+                {label}
+              </span>
             </div>
           </Card>
         </Link>

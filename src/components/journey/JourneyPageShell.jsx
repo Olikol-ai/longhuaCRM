@@ -94,7 +94,10 @@ export default function JourneyPageShell({
     );
   }
 
-  const awards = data?.awards || [];
+  // Active collection only: lifetime awards (legacy monthly rows stay in DB, not shown as current).
+  const awards = (data?.periodAwards?.length
+    ? data.periodAwards
+    : (data?.awards || []).filter((a) => !a.periodKey || a.periodKey === 'lifetime'));
   const periodLabel = periodLabelBuilder?.(data) ?? null;
 
   return (
