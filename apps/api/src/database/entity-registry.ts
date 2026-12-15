@@ -15,6 +15,7 @@ import { LessonRecurrenceSeriesEntity } from '../modules/lessons/entities/lesson
 import { LessonRecurrenceExceptionEntity } from '../modules/lessons/entities/lesson-recurrence-exception.entity';
 import { LessonStudentChangeHistoryEntity } from '../modules/lessons/entities/lesson-student-change-history.entity';
 import { MaterialAccessEntity } from '../modules/materials/entities/material-access.entity';
+import { MaterialAccessScopeEntity } from '../modules/materials/entities/material-access-scope.entity';
 import { MaterialCourseGrantEntity } from '../modules/materials/entities/material-course-grant.entity';
 import { MaterialGroupGrantEntity } from '../modules/materials/entities/material-group-grant.entity';
 import { MaterialFolderEntity } from '../modules/materials/entities/material-folder.entity';
@@ -103,6 +104,7 @@ export const ALL_V2_ENTITIES = [
   MaterialFolderEntity,
   MaterialEntity,
   MaterialAccessEntity,
+  MaterialAccessScopeEntity,
   MaterialCourseGrantEntity,
   MaterialGroupGrantEntity,
   MaterialLinkEntity,

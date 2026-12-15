@@ -10,6 +10,7 @@ import { TutorEntity } from '../tutors/entities/tutor.entity';
 import { TutorStudentEntity } from '../tutors/entities/tutor-student.entity';
 import { UserEntity } from '../users/entities/user.entity';
 import { MaterialAccessEntity } from './entities/material-access.entity';
+import { MaterialAccessScopeEntity } from './entities/material-access-scope.entity';
 import { MaterialCourseGrantEntity } from './entities/material-course-grant.entity';
 import { MaterialFolderEntity } from './entities/material-folder.entity';
 import { MaterialGroupGrantEntity } from './entities/material-group-grant.entity';
@@ -27,6 +28,7 @@ import { MaterialAccessService } from './material-access.service';
       MaterialEntity,
       MaterialFolderEntity,
       MaterialAccessEntity,
+      MaterialAccessScopeEntity,
       MaterialCourseGrantEntity,
       MaterialGroupGrantEntity,
       MaterialLinkEntity,

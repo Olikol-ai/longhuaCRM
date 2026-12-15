@@ -8,6 +8,7 @@ import { GroupMemberEntity } from '../../modules/groups/entities/group-member.en
 import { AttendanceEntity } from '../../modules/lessons/entities/attendance.entity';
 import { LessonEntity } from '../../modules/lessons/entities/lesson.entity';
 import { MaterialAccessEntity } from '../../modules/materials/entities/material-access.entity';
+import { MaterialAccessScopeEntity } from '../../modules/materials/entities/material-access-scope.entity';
 import { MaterialCourseGrantEntity } from '../../modules/materials/entities/material-course-grant.entity';
 import { MaterialGroupGrantEntity } from '../../modules/materials/entities/material-group-grant.entity';
 import { MaterialFolderEntity } from '../../modules/materials/entities/material-folder.entity';
@@ -57,6 +58,7 @@ import { UserEntity } from '../../modules/users/entities/user.entity';
       MaterialEntity,
       MaterialFolderEntity,
       MaterialAccessEntity,
+      MaterialAccessScopeEntity,
       MaterialCourseGrantEntity,
       MaterialGroupGrantEntity,
       CertificateEntity,

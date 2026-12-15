@@ -102,6 +102,7 @@ import { AuditSecurityPerfIndexes1747900000000 } from './migrations/174790000000
 import { ReceptionTelegramFoundation1748000000000 } from './migrations/1748000000000-ReceptionTelegramFoundation';
 import { LonghuaJourneyFoundation1748200000000 } from './migrations/1748200000000-LonghuaJourneyFoundation';
 import { LonghuaJourneyTeacherLifetime1748300000000 } from './migrations/1748300000000-LonghuaJourneyTeacherLifetime';
+import { MaterialAccessScopes1748400000000 } from './migrations/1748400000000-MaterialAccessScopes';
 
 export default new DataSource({
   ...getDatabaseDataSourceOptions(),
@@ -207,6 +208,7 @@ export default new DataSource({
     ReceptionTelegramFoundation1748000000000,
     LonghuaJourneyFoundation1748200000000,
     LonghuaJourneyTeacherLifetime1748300000000,
+    MaterialAccessScopes1748400000000,
   ],
   synchronize: false,
 });

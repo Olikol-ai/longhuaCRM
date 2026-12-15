@@ -111,6 +111,7 @@ export class MaterialsController {
       dto.userId,
       dto.materialIds,
       dto.grantedByRole ?? 'ADMIN',
+      dto.accessMode === 'all' ? 'all' : 'selected',
     );
   }
 
@@ -186,9 +187,21 @@ export class MaterialAccessController {
   @Roles('admin')
   syncUser(
     @Param('userId') userId: string,
-    @Body() body: { material_ids?: string[]; materialIds?: string[] },
+    @Body()
+    body: {
+      material_ids?: string[];
+      materialIds?: string[];
+      access_mode?: 'all' | 'selected';
+      accessMode?: 'all' | 'selected';
+    },
   ) {
     const materialIds = body.materialIds ?? body.material_ids ?? [];
-    return this.materialAccessService.syncUserAccess(userId, materialIds, 'ADMIN');
+    const accessMode = body.accessMode ?? body.access_mode ?? 'selected';
+    return this.materialAccessService.syncUserAccess(
+      userId,
+      materialIds,
+      'ADMIN',
+      accessMode === 'all' ? 'all' : 'selected',
+    );
   }
 }

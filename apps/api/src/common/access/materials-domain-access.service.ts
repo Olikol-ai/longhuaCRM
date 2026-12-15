@@ -6,6 +6,7 @@ import { filterToEntityWhere } from '../utils/api-record.util';
 import { EnrollmentEntity } from '../../modules/courses/entities/enrollment.entity';
 import { CourseTemplateEntity } from '../../modules/courses/entities/course-template.entity';
 import { MaterialAccessEntity } from '../../modules/materials/entities/material-access.entity';
+import { MaterialAccessScopeEntity } from '../../modules/materials/entities/material-access-scope.entity';
 import { MaterialCourseGrantEntity } from '../../modules/materials/entities/material-course-grant.entity';
 import { MaterialFolderEntity } from '../../modules/materials/entities/material-folder.entity';
 import { MaterialGroupGrantEntity } from '../../modules/materials/entities/material-group-grant.entity';
@@ -19,18 +20,21 @@ import { NO_ACCESS_UUID } from './access.constants';
 import { DomainAccessActor } from './domain-access.types';
 
 /** Why a user can see a material — used by UI badges. */
-export type MaterialAccessSourceType = 'personal' | 'course' | 'group';
+export type MaterialAccessSourceType = 'personal' | 'course' | 'group' | 'all';
 
 export const ACCESS_SOURCE_LABELS: Record<MaterialAccessSourceType, string> = {
   personal: 'Персональный доступ',
   course: 'Доступ через курс',
   group: 'Доступ через группу',
+  all: 'Все материалы',
 };
 
 type AccessBuckets = {
   personal: Set<string>;
   course: Set<string>;
   group: Set<string>;
+  /** User-level `all` scope — every active material, including future ones. */
+  all: boolean;
 };
 
 type CacheEntry<T> = {
@@ -55,6 +59,8 @@ export class MaterialsDomainAccessService {
     private readonly folderRepo: Repository<MaterialFolderEntity>,
     @InjectRepository(MaterialAccessEntity)
     private readonly accessRepo: Repository<MaterialAccessEntity>,
+    @InjectRepository(MaterialAccessScopeEntity)
+    private readonly accessScopeRepo: Repository<MaterialAccessScopeEntity>,
     @InjectRepository(MaterialCourseGrantEntity)
     private readonly courseGrantRepo: Repository<MaterialCourseGrantEntity>,
     @InjectRepository(MaterialGroupGrantEntity)
@@ -189,8 +195,26 @@ export class MaterialsDomainAccessService {
     }
   }
 
+  async hasAllMaterialsScope(userId: string): Promise<boolean> {
+    const row = await this.accessScopeRepo.findOne({
+      where: { userId, scope: 'all' },
+      select: ['id'],
+    });
+    return Boolean(row);
+  }
+
   async resolveAccessibleMaterialIds(actor: DomainAccessActor): Promise<string[]> {
     if (this.isAdmin(actor)) {
+      const rows = await this.materialRepo.find({
+        where: { status: 'active' },
+        select: ['id'],
+      });
+      return rows.map((row) => row.id);
+    }
+
+    // `all` must stay live — never cache a material-id snapshot, or new materials
+    // would stay invisible until TTL expires.
+    if (await this.hasAllMaterialsScope(actor.sub)) {
       const rows = await this.materialRepo.find({
         where: { status: 'active' },
         select: ['id'],
@@ -251,6 +275,9 @@ export class MaterialsDomainAccessService {
 
     for (const materialId of materialIds) {
       const sources: Array<{ type: MaterialAccessSourceType; label: string }> = [];
+      if (buckets.all) {
+        sources.push({ type: 'all', label: ACCESS_SOURCE_LABELS.all });
+      }
       if (buckets.personal.has(materialId)) {
         sources.push({ type: 'personal', label: ACCESS_SOURCE_LABELS.personal });
       }
@@ -280,6 +307,7 @@ export class MaterialsDomainAccessService {
     const personal = new Set<string>();
     const course = new Set<string>();
     const group = new Set<string>();
+    const all = await this.hasAllMaterialsScope(actor.sub);
 
     const personalRows = await this.accessRepo.find({
       where: { userId: actor.sub, access: true },
@@ -325,7 +353,7 @@ export class MaterialsDomainAccessService {
     }
     // Tutors intentionally skip school course/group inheritance.
 
-    return { personal, course, group };
+    return { personal, course, group, all };
   }
 
   private async fillStudentBuckets(
@@ -470,6 +498,14 @@ export class MaterialsDomainAccessService {
     const cacheKey = this.cacheKey(actor);
 
     return this.readThrough(this.courseIdsCache, cacheKey, async () => {
+      if (await this.hasAllMaterialsScope(actor.sub)) {
+        const allCourses = await this.courseTemplateRepo.find({
+          where: { isActive: true },
+          select: ['id'],
+        });
+        return allCourses.map((row) => row.id);
+      }
+
       if (role === 'student') {
         const student = await this.studentRepo.findOne({ where: { userId: actor.sub } });
         if (!student) {
@@ -525,9 +561,16 @@ export class MaterialsDomainAccessService {
         // Reuse ACL buckets (cached) instead of a full second resolveAccessibleMaterialIds.
         // Otherwise teachers see materials but an empty folder tree (white/broken UX).
         const buckets = await this.resolveAccessBuckets(actor);
-        const accessibleMaterialIds = [
-          ...new Set([...buckets.personal, ...buckets.course, ...buckets.group]),
-        ];
+        const accessibleMaterialIds = buckets.all
+          ? (
+              await this.materialRepo.find({
+                where: { status: 'active' },
+                select: ['id'],
+              })
+            ).map((row) => row.id)
+          : [
+              ...new Set([...buckets.personal, ...buckets.course, ...buckets.group]),
+            ];
         if (accessibleMaterialIds.length > 0) {
           const materials = await this.materialRepo.find({
             where: { id: In(accessibleMaterialIds), status: 'active' },

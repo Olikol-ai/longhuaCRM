@@ -455,4 +455,96 @@ describeE2E('Materials access grants (e2e)', () => {
     expect(after.body.course_template_ids).not.toContain(course.body.id);
     expect(after.body.group_ids).not.toContain(group.body.id);
   });
+
+  it('user-level access_mode=all covers current and future materials', async () => {
+    const first = await seedMaterialAwayFromStudent(
+      app,
+      adminToken,
+      `All Mode First ${randomUUID().slice(0, 8)}`,
+    );
+    const student = await createStudentUser(app, adminToken, 'all-mode');
+
+    const editorBefore = await api(app)
+      .get(`/api/material-access/user/${student.userId}/editor`)
+      .set(authHeader(adminToken))
+      .expect(200);
+    expect(editorBefore.body.access_mode || editorBefore.body.accessMode).toBe(
+      'none',
+    );
+
+    await api(app)
+      .put(`/api/material-access/user/${student.userId}`)
+      .set(authHeader(adminToken))
+      .send({ access_mode: 'all', material_ids: [] })
+      .expect(200);
+
+    const editorAll = await api(app)
+      .get(`/api/material-access/user/${student.userId}/editor`)
+      .set(authHeader(adminToken))
+      .expect(200);
+    expect(editorAll.body.access_mode || editorAll.body.accessMode).toBe('all');
+
+    const listCurrent = await api(app)
+      .get('/api/materials')
+      .set(authHeader(student.token))
+      .expect(200);
+    expect(
+      listCurrent.body.some((row: { id: string }) => row.id === first.materialId),
+    ).toBe(true);
+
+    const second = await seedMaterialAwayFromStudent(
+      app,
+      adminToken,
+      `All Mode Second ${randomUUID().slice(0, 8)}`,
+    );
+
+    const listFuture = await api(app)
+      .get('/api/materials')
+      .set(authHeader(student.token))
+      .expect(200);
+    expect(
+      listFuture.body.some((row: { id: string }) => row.id === second.materialId),
+    ).toBe(true);
+
+    const check = await api(app)
+      .get(`/api/materials/access/check/${second.materialId}`)
+      .set(authHeader(student.token))
+      .expect(200);
+    expect(check.body.has_access).toBe(true);
+
+    const withSources = listFuture.body.find(
+      (row: { id: string }) => row.id === second.materialId,
+    );
+    expect(
+      withSources?.access_sources?.some((s: { type: string }) => s.type === 'all') ||
+        withSources?.accessSources?.some((s: { type: string }) => s.type === 'all'),
+    ).toBe(true);
+
+    await api(app)
+      .put(`/api/material-access/user/${student.userId}`)
+      .set(authHeader(adminToken))
+      .send({ access_mode: 'selected', material_ids: [first.materialId] })
+      .expect(200);
+
+    const editorSelected = await api(app)
+      .get(`/api/material-access/user/${student.userId}/editor`)
+      .set(authHeader(adminToken))
+      .expect(200);
+    expect(
+      editorSelected.body.access_mode || editorSelected.body.accessMode,
+    ).toBe('selected');
+
+    const afterSelected = await api(app)
+      .get('/api/materials')
+      .set(authHeader(student.token))
+      .expect(200);
+    expect(
+      afterSelected.body.some((row: { id: string }) => row.id === first.materialId),
+    ).toBe(true);
+    expect(
+      afterSelected.body.some(
+        (row: { id: string }) => row.id === second.materialId,
+      ),
+    ).toBe(false);
+  });
 });

@@ -55,9 +55,20 @@ export async function fetchUserAccessEditor(userId) {
   return apiFetch(`/material-access/user/${userId}/editor`);
 }
 
-export async function syncUserMaterialAccess(userId, materialIds) {
+/**
+ * Sync personal material grants and/or user-level access mode.
+ * accessMode: 'all' | 'selected'
+ */
+export async function syncUserMaterialAccess(
+  userId,
+  materialIds,
+  accessMode = 'selected',
+) {
   return apiFetch(`/material-access/user/${userId}`, {
     method: 'PUT',
-    body: JSON.stringify({ material_ids: materialIds }),
+    body: JSON.stringify({
+      material_ids: materialIds,
+      access_mode: accessMode === 'all' ? 'all' : 'selected',
+    }),
   });
 }

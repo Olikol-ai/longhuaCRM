@@ -20,6 +20,7 @@ import { TutorStudentEntity } from '../tutors/entities/tutor-student.entity';
 import { composeDisplayName } from '../users/display-name.util';
 import { UserEntity } from '../users/entities/user.entity';
 import { GrantedByRole, MaterialAccessEntity } from './entities/material-access.entity';
+import { MaterialAccessScopeEntity } from './entities/material-access-scope.entity';
 import { MaterialCourseGrantEntity } from './entities/material-course-grant.entity';
 import { MaterialFolderEntity } from './entities/material-folder.entity';
 import { MaterialGroupGrantEntity } from './entities/material-group-grant.entity';
@@ -47,6 +48,8 @@ export class MaterialAccessService {
     private readonly folderRepo: Repository<MaterialFolderEntity>,
     @InjectRepository(MaterialAccessEntity)
     private readonly accessRepo: Repository<MaterialAccessEntity>,
+    @InjectRepository(MaterialAccessScopeEntity)
+    private readonly accessScopeRepo: Repository<MaterialAccessScopeEntity>,
     @InjectRepository(MaterialCourseGrantEntity)
     private readonly courseGrantRepo: Repository<MaterialCourseGrantEntity>,
     @InjectRepository(MaterialGroupGrantEntity)
@@ -347,8 +350,31 @@ export class MaterialAccessService {
     userId: string,
     materialIds: string[],
     grantedByRole: GrantedByRole = 'ADMIN',
-  ): Promise<{ grantedCount: number; revokedCount: number }> {
-    const requested = new Set(await this.assertActiveMaterials(materialIds));
+    accessMode: 'all' | 'selected' = 'selected',
+  ): Promise<{
+    grantedCount: number;
+    revokedCount: number;
+    accessMode: 'all' | 'selected' | 'none';
+  }> {
+    const user = await this.userRepo.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    if (accessMode === 'all') {
+      await this.upsertAllScope(userId, grantedByRole);
+      // Keep individual personal rows intact so disabling `all` restores them.
+      this.materialsDomainAccess.invalidateAccessCache(userId);
+      return { grantedCount: 0, revokedCount: 0, accessMode: 'all' };
+    }
+
+    await this.clearAllScope(userId);
+
+    const requested = new Set(
+      materialIds.length === 0
+        ? []
+        : await this.assertActiveMaterials(materialIds),
+    );
     const currentRows = await this.accessRepo.find({ where: { userId } });
     const currentGranted = new Set(
       currentRows.filter((row) => row.access).map((row) => row.materialId),
@@ -372,11 +398,41 @@ export class MaterialAccessService {
     }
 
     this.materialsDomainAccess.invalidateAccessCache(userId);
-    return { grantedCount, revokedCount };
+    return {
+      grantedCount,
+      revokedCount,
+      accessMode: requested.size > 0 ? 'selected' : 'none',
+    };
+  }
+
+  private async upsertAllScope(
+    userId: string,
+    grantedByRole: GrantedByRole,
+  ): Promise<void> {
+    const existing = await this.accessScopeRepo.findOne({ where: { userId } });
+    if (existing) {
+      existing.scope = 'all';
+      existing.grantedByRole = grantedByRole;
+      await this.accessScopeRepo.save(existing);
+      return;
+    }
+    await this.accessScopeRepo.save(
+      this.accessScopeRepo.create({
+        userId,
+        scope: 'all',
+        grantedByRole,
+      }),
+    );
+  }
+
+  private async clearAllScope(userId: string): Promise<void> {
+    await this.accessScopeRepo.delete({ userId });
   }
 
   async getUserAccessEditor(userId: string): Promise<{
     user_id: string;
+    access_mode: 'all' | 'selected' | 'none';
+    accessMode: 'all' | 'selected' | 'none';
     courses: Array<{
       id: string;
       course_name: string;
@@ -390,6 +446,7 @@ export class MaterialAccessService {
     const materials = await this.materialRepo.find({ where: { status: 'active' } });
     const personal = await this.accessRepo.find({ where: { userId, access: true } });
     const grantedIds = new Set(personal.map((row) => row.materialId));
+    const hasAll = await this.materialsDomainAccess.hasAllMaterialsScope(userId);
 
     const courses = await this.courseRepo.find();
     const byCourse = new Map<
@@ -415,7 +472,7 @@ export class MaterialAccessService {
     for (const material of materials) {
       const courseId = folderCourse.get(material.folderId) ?? uncategorizedId;
       const bucket = byCourse.get(courseId) ?? byCourse.get(uncategorizedId)!;
-      const granted = grantedIds.has(material.id);
+      const granted = hasAll || grantedIds.has(material.id);
       bucket.materials.push({
         id: material.id,
         title: material.title,
@@ -424,8 +481,16 @@ export class MaterialAccessService {
       });
     }
 
+    const accessMode: 'all' | 'selected' | 'none' = hasAll
+      ? 'all'
+      : grantedIds.size > 0
+        ? 'selected'
+        : 'none';
+
     return {
       user_id: userId,
+      access_mode: accessMode,
+      accessMode,
       courses: [...byCourse.values()].filter((course) => course.materials.length > 0),
     };
   }
@@ -435,6 +500,14 @@ export class MaterialAccessService {
     role?: string,
   ): Promise<string[]> {
     if (role === 'admin') {
+      const all = await this.materialRepo.find({
+        where: { status: 'active' },
+        select: ['id'],
+      });
+      return all.map((row) => row.id);
+    }
+
+    if (await this.materialsDomainAccess.hasAllMaterialsScope(userId)) {
       const all = await this.materialRepo.find({
         where: { status: 'active' },
         select: ['id'],

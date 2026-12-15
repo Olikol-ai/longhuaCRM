@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { fetchUserAccessEditor, syncUserMaterialAccess } from "@/lib/materialAccess";
 import { X, Save, Loader2, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
   const [courses, setCourses] = useState([]);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [expandedCourses, setExpandedCourses] = useState(new Set());
+  const [allMaterialsMode, setAllMaterialsMode] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -28,12 +29,15 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
             }
           }
         }
+        const mode = data.accessMode || data.access_mode || "none";
+        setAllMaterialsMode(mode === "all");
         setSelectedIds(granted);
         setExpandedCourses(new Set((data.courses ?? []).map((c) => c.id)));
       } catch (err) {
         if (!cancelled) {
           setCourses([]);
           setSelectedIds(new Set());
+          setAllMaterialsMode(false);
         }
       } finally {
         if (!cancelled) {
@@ -48,7 +52,26 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
     };
   }, [targetUser.userId]);
 
+  const allMaterialIds = useMemo(
+    () =>
+      courses.flatMap((course) => (course.materials ?? []).map((material) => material.id)),
+    [courses],
+  );
+
+  const statusLabel = useMemo(() => {
+    if (allMaterialsMode) return "Все материалы";
+    if (selectedIds.size === 0) return "Доступ не предоставлен";
+    if (
+      allMaterialIds.length > 0 &&
+      allMaterialIds.every((id) => selectedIds.has(id))
+    ) {
+      return "Выбраны все текущие материалы";
+    }
+    return "Выбраны отдельные материалы";
+  }, [allMaterialsMode, selectedIds, allMaterialIds]);
+
   const toggleMaterial = (materialId) => {
+    if (allMaterialsMode) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(materialId)) {
@@ -61,6 +84,7 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
   };
 
   const toggleCourse = (course) => {
+    if (allMaterialsMode) return;
     const materialIds = (course.materials ?? []).map((m) => m.id);
     const allSelected = materialIds.length > 0 && materialIds.every((id) => selectedIds.has(id));
 
@@ -87,10 +111,21 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
     });
   };
 
+  const toggleAllMaterialsMode = (checked) => {
+    setAllMaterialsMode(checked);
+    if (checked) {
+      setSelectedIds(new Set(allMaterialIds));
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     try {
-      await syncUserMaterialAccess(targetUser.userId, Array.from(selectedIds));
+      await syncUserMaterialAccess(
+        targetUser.userId,
+        allMaterialsMode ? [] : Array.from(selectedIds),
+        allMaterialsMode ? "all" : "selected",
+      );
       onSaved?.();
       onClose();
     } catch (err) {
@@ -124,7 +159,36 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
           </button>
         </div>
 
-        <div className="p-4 sm:p-6 space-y-3">
+        <div className="p-4 sm:p-6 space-y-4">
+          <div
+            className="rounded-xl border border-border bg-muted/20 p-3 space-y-2"
+            data-testid="material-access-all-toggle"
+          >
+            <label className="flex items-start gap-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allMaterialsMode}
+                onChange={(e) => toggleAllMaterialsMode(e.target.checked)}
+                className="mt-1 rounded accent-brand"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground">
+                  Все материалы
+                </span>
+                <span className="block text-xs text-muted-foreground mt-0.5">
+                  Доступ ко всем текущим и будущим материалам одним действием.
+                  Индивидуальные отметки при включении не нужны.
+                </span>
+              </span>
+            </label>
+            <p
+              className="text-xs font-medium text-muted-foreground"
+              data-testid="material-access-status"
+            >
+              Состояние: {statusLabel}
+            </p>
+          </div>
+
           {courses.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-8">
               Нет доступных курсов и материалов для настройки
@@ -132,7 +196,9 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
           ) : (
             courses.map((course) => {
               const materialIds = (course.materials ?? []).map((m) => m.id);
-              const selectedCount = materialIds.filter((id) => selectedIds.has(id)).length;
+              const selectedCount = allMaterialsMode
+                ? materialIds.length
+                : materialIds.filter((id) => selectedIds.has(id)).length;
               const allSelected =
                 materialIds.length > 0 && selectedCount === materialIds.length;
               const partiallySelected = selectedCount > 0 && !allSelected;
@@ -144,11 +210,12 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
                     <input
                       type="checkbox"
                       checked={allSelected}
+                      disabled={allMaterialsMode}
                       ref={(el) => {
-                        if (el) el.indeterminate = partiallySelected;
+                        if (el) el.indeterminate = !allMaterialsMode && partiallySelected;
                       }}
                       onChange={() => toggleCourse(course)}
-                      className="rounded accent-brand"
+                      className="rounded accent-brand disabled:opacity-60"
                     />
                     <button
                       type="button"
@@ -173,13 +240,18 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
                       {(course.materials ?? []).map((material) => (
                         <label
                           key={material.id}
-                          className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/40 cursor-pointer"
+                          className={`flex items-center gap-3 px-4 py-2.5 ${
+                            allMaterialsMode
+                              ? "opacity-70 cursor-not-allowed"
+                              : "hover:bg-muted/40 cursor-pointer"
+                          }`}
                         >
                           <input
                             type="checkbox"
-                            checked={selectedIds.has(material.id)}
+                            checked={allMaterialsMode || selectedIds.has(material.id)}
+                            disabled={allMaterialsMode}
                             onChange={() => toggleMaterial(material.id)}
-                            className="rounded accent-brand"
+                            className="rounded accent-brand disabled:opacity-60"
                           />
                           <span className="text-sm text-foreground">{material.title}</span>
                         </label>
@@ -200,6 +272,7 @@ export default function UserAccessEditor({ targetUser, onClose, onSaved }) {
             onClick={handleSave}
             disabled={saving}
             className="bg-primary hover:bg-primary/90 gap-2 w-full sm:w-auto min-h-touch"
+            data-testid="material-access-save"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Сохранить
