@@ -41,29 +41,31 @@ export class JourneyBackfillService {
       ambiguities: [],
     };
 
+    await this.awards.ensureCatalog();
+
     const teachers = await this.teacherRepo.find({ select: ['id', 'name'] });
+    const teacherTitles = await this.awards.listActiveTitles('teacher');
     for (const teacher of teachers) {
       report.teachersProcessed += 1;
+      const count = await this.metrics.countTeacherCompletedLifetime(teacher.id);
+      // Keep month breakdown for diagnostics only — awards use lifetime.
       const months = await this.metrics.listTeacherCompletedMonths(teacher.id);
-      for (const month of months) {
-        report.teacherMonthsProcessed += 1;
-        if (dryRun) {
-          const titles = await this.awards.listActiveTitles('teacher');
-          const eligible = titles.filter(
-            (t) => t.threshold != null && t.threshold <= month.count,
-          ).length;
-          report.teacherAwardsGranted += eligible;
-          continue;
-        }
-        const { granted } = await this.awards.syncThresholdAwards({
-          subjectType: 'teacher',
-          subjectId: teacher.id,
-          audience: 'teacher',
-          periodKey: month.periodKey,
-          metricValue: month.count,
-        });
-        report.teacherAwardsGranted += granted.length;
+      report.teacherMonthsProcessed += months.length;
+
+      if (dryRun) {
+        report.teacherAwardsGranted += teacherTitles.filter(
+          (t) => t.threshold != null && t.threshold <= count,
+        ).length;
+        continue;
       }
+      const { granted } = await this.awards.syncThresholdAwards({
+        subjectType: 'teacher',
+        subjectId: teacher.id,
+        audience: 'teacher',
+        periodKey: this.metrics.teacherPeriodKey(),
+        metricValue: count,
+      });
+      report.teacherAwardsGranted += granted.length;
     }
 
     const students = await this.studentRepo.find({ select: ['id', 'name'] });
@@ -88,7 +90,7 @@ export class JourneyBackfillService {
     }
 
     this.logger.log(
-      `Journey backfill ${dryRun ? 'dry-run' : 'apply'}: teachers=${report.teachersProcessed} months=${report.teacherMonthsProcessed} students=${report.studentsProcessed}`,
+      `Journey backfill ${dryRun ? 'dry-run' : 'apply'}: teachers=${report.teachersProcessed} lifetimeAwards≈${report.teacherAwardsGranted} students=${report.studentsProcessed}`,
     );
     return report;
   }

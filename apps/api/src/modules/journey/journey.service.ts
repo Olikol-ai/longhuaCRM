@@ -97,11 +97,11 @@ export class JourneyService {
 
   async getTeacherProgress(actor: JwtPayload, teacherId?: string) {
     const id = await this.resolveTeacherId(actor, teacherId);
-    const periodKey = this.metrics.currentPeriodKey();
-    const metricValue = await this.metrics.countTeacherCompleted(id, periodKey);
+    const periodKey = this.metrics.teacherPeriodKey();
+    const metricValue = await this.metrics.countTeacherCompletedLifetime(id);
     const titles = await this.awards.listActiveTitles('teacher');
     const progress = this.awards.resolveProgress(titles, metricValue);
-    const periodAwards = await this.awards.listAwards({
+    const careerAwards = await this.awards.listAwards({
       subjectType: 'teacher',
       subjectId: id,
       periodKey,
@@ -114,6 +114,7 @@ export class JourneyService {
       subjectType: 'teacher',
       subjectId: id,
     });
+    // Informational only — career progress is lifetime, not monthly.
     const months = await this.metrics.listTeacherCompletedMonths(id);
 
     return {
@@ -121,12 +122,12 @@ export class JourneyService {
       subjectId: id,
       periodKey,
       metricValue,
-      metricLabel: 'проведённых уроков в этом месяце',
+      metricLabel: 'проведённых занятий за всё время',
       currentTitle: this.serializeTitle(progress.currentTitle),
       nextTitle: this.serializeTitle(progress.nextTitle),
       remaining: progress.remaining,
       titles: titles.map((t) => this.serializeTitle(t)),
-      periodAwards: periodAwards.map((a) => ({
+      periodAwards: careerAwards.map((a) => ({
         id: a.id,
         titleCode: a.titleCode,
         title: a.title ? this.serializeTitle(a.title) : null,
@@ -147,14 +148,16 @@ export class JourneyService {
         reason: a.reason,
       })),
       historyMonths: months,
-      congratulations: unacked.map((a) => ({
-        id: a.id,
-        titleCode: a.titleCode,
-        title: a.title ? this.serializeTitle(a.title) : null,
-        periodKey: a.periodKey,
-        metricValue: a.metricValue,
-        awardedAt: a.awardedAt,
-      })),
+      congratulations: unacked
+        .filter((a) => a.periodKey === periodKey)
+        .map((a) => ({
+          id: a.id,
+          titleCode: a.titleCode,
+          title: a.title ? this.serializeTitle(a.title) : null,
+          periodKey: a.periodKey,
+          metricValue: a.metricValue,
+          awardedAt: a.awardedAt,
+        })),
     };
   }
 
@@ -230,7 +233,7 @@ export class JourneyService {
     const teacherTitles = await this.awards.listActiveTitles('teacher');
     const studentTitles = await this.awards.listActiveTitles('student');
     const teachers = await this.teacherRepo.find({ select: ['id', 'name'] });
-    const periodKey = this.metrics.currentPeriodKey();
+    const periodKey = this.metrics.teacherPeriodKey();
     type OverviewTitle = ReturnType<JourneyService['serializeTitle']>;
     const teacherRows: Array<{
       teacherId: string;
@@ -238,9 +241,11 @@ export class JourneyService {
       periodKey: string;
       metricValue: number;
       currentTitle: OverviewTitle;
+      nextTitle: OverviewTitle;
+      remaining: number | null;
     }> = [];
     for (const t of teachers) {
-      const metricValue = await this.metrics.countTeacherCompleted(t.id, periodKey);
+      const metricValue = await this.metrics.countTeacherCompletedLifetime(t.id);
       const progress = this.awards.resolveProgress(teacherTitles, metricValue);
       teacherRows.push({
         teacherId: t.id,
@@ -248,6 +253,8 @@ export class JourneyService {
         periodKey,
         metricValue,
         currentTitle: this.serializeTitle(progress.currentTitle),
+        nextTitle: this.serializeTitle(progress.nextTitle),
+        remaining: progress.remaining,
       });
     }
     teacherRows.sort((a, b) => b.metricValue - a.metricValue);

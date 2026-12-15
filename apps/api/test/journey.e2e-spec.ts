@@ -97,7 +97,7 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       .expect(200);
   }
 
-  it('grants teacher monthly titles at thresholds and counts group lesson once', async () => {
+  it('grants teacher lifetime titles at thresholds and counts group lesson once', async () => {
     const teacher = await createTeacher('T1');
     const s1 = await createStudent('JS1', teacher.teacherId);
     const s2 = await createStudent('JS2', teacher.teacherId);
@@ -133,6 +133,16 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       });
       await completeLesson(id);
     }
+
+    const beforeTenth = await api(app)
+      .get('/api/journey/me')
+      .set(authHeader(teacher.token))
+      .expect(200);
+    expect(beforeTenth.body.metric_value).toBe(9);
+    expect(beforeTenth.body.current_title).toBeFalsy();
+    expect(beforeTenth.body.next_title?.code).toBe('teacher_panda_novice');
+    expect(beforeTenth.body.remaining).toBe(1);
+
     const groupLesson = await createLesson({
       teacherId: teacher.teacherId,
       groupId,
@@ -148,11 +158,12 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
 
     expect(me.body.subject_type).toBe('teacher');
     expect(me.body.metric_value).toBe(10);
-    expect(me.body.period_key).toBe(bounds.currentMonth);
-    expect(me.body.current_title?.code).toBe('teacher_first_steps');
+    expect(me.body.period_key).toBe('lifetime');
+    expect(me.body.current_title?.code).toBe('teacher_panda_novice');
+    expect(me.body.next_title?.code).toBe('teacher_brush_tamer');
     expect(
       (me.body.awards as Array<{ title_code: string }>).some(
-        (a) => a.title_code === 'teacher_first_steps',
+        (a) => a.title_code === 'teacher_panda_novice',
       ),
     ).toBe(true);
 
@@ -192,7 +203,7 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
     expect(me.body.metric_value).toBe(0);
   });
 
-  it('keeps previous month history after current month activity (Moscow bounds)', async () => {
+  it('accumulates teacher lifetime progress across months (no monthly reset)', async () => {
     const teacher = await createTeacher('T3');
     const student = await createStudent('JS4', teacher.teacherId);
     const prevLesson = await createLesson({
@@ -237,7 +248,8 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       .get('/api/journey/me')
       .set(authHeader(teacher.token))
       .expect(200);
-    expect(me.body.period_key).toBe(bounds.currentMonth);
+    expect(me.body.period_key).toBe('lifetime');
+    expect(me.body.metric_value).toBeGreaterThanOrEqual(2);
   });
 
   it('student lifetime visits span months', async () => {
@@ -302,7 +314,7 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
   it('blocks teacher from mutating titles and self manual award', async () => {
     const teacher = await createTeacher('T5');
     await api(app)
-      .patch('/api/journey/admin/titles/teacher_first_steps')
+      .patch('/api/journey/admin/titles/teacher_panda_novice')
       .set(authHeader(teacher.token))
       .send({ threshold: 1 })
       .expect(403);
@@ -313,8 +325,8 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       .send({
         subjectType: 'teacher',
         subjectId: teacher.teacherId,
-        titleCode: 'teacher_jade_god',
-        periodKey: bounds.currentMonth,
+        titleCode: 'teacher_longhua_legend',
+        periodKey: 'lifetime',
         reason: 'hack',
       })
       .expect(403);

@@ -46,9 +46,14 @@ function CongratsBanner({ items, onAck }) {
 
 /**
  * Shared LONGHUA Journey page for teacher/student.
- * @param {{ title: string, subtitle: string, periodLabelBuilder?: (data: object) => string|null }} props
+ * @param {{ title: string, subtitle: string, periodLabelBuilder?: (data: object) => string|null, showHistoryMonths?: boolean }} props
  */
-export default function JourneyPageShell({ title, subtitle, periodLabelBuilder }) {
+export default function JourneyPageShell({
+  title,
+  subtitle,
+  periodLabelBuilder,
+  showHistoryMonths = true,
+}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [data, setData] = useState(null);
@@ -137,7 +142,10 @@ export default function JourneyPageShell({ title, subtitle, periodLabelBuilder }
         )}
       </section>
 
-      {data?.subjectType === 'teacher' && Array.isArray(data.historyMonths) && (
+      {showHistoryMonths
+        && data?.subjectType === 'teacher'
+        && Array.isArray(data.historyMonths)
+        && data.historyMonths.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">История по месяцам</h2>
           <div className="space-y-2">

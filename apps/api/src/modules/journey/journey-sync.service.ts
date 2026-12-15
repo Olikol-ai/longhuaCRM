@@ -11,15 +11,20 @@ export class JourneySyncService {
     private readonly awards: JourneyAwardsService,
   ) {}
 
-  async syncTeacherPeriod(teacherId: string, periodKey: string): Promise<void> {
-    const metricValue = await this.metrics.countTeacherCompleted(teacherId, periodKey);
+  async syncTeacherLifetime(teacherId: string): Promise<void> {
+    const metricValue = await this.metrics.countTeacherCompletedLifetime(teacherId);
     await this.awards.syncThresholdAwards({
       subjectType: 'teacher',
       subjectId: teacherId,
       audience: 'teacher',
-      periodKey,
+      periodKey: this.metrics.teacherPeriodKey(),
       metricValue,
     });
+  }
+
+  /** @deprecated Monthly teacher sync — use syncTeacherLifetime. */
+  async syncTeacherPeriod(teacherId: string, _periodKey: string): Promise<void> {
+    await this.syncTeacherLifetime(teacherId);
   }
 
   async syncStudentLifetime(studentId: string): Promise<void> {
@@ -43,9 +48,8 @@ export class JourneySyncService {
     studentIds?: string[];
   }): Promise<void> {
     try {
-      if (params.teacherId && params.lessonDate) {
-        const periodKey = this.metrics.periodKeyFromCivilDate(params.lessonDate);
-        await this.syncTeacherPeriod(params.teacherId, periodKey);
+      if (params.teacherId) {
+        await this.syncTeacherLifetime(params.teacherId);
       }
       const studentIds = [...new Set((params.studentIds ?? []).filter(Boolean))];
       for (const studentId of studentIds) {

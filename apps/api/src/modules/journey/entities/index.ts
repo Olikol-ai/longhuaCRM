@@ -7,4 +7,7 @@ export type { JourneySubjectType, JourneyAwardSource } from './journey-award.ent
 
 export const JOURNEY_ENTITIES = [JourneyTitleEntity, JourneyAwardEntity];
 
-export const JOURNEY_STUDENT_PERIOD = 'lifetime';
+/** Shared period key for lifetime career awards (teachers + students). */
+export const JOURNEY_LIFETIME_PERIOD = 'lifetime';
+export const JOURNEY_STUDENT_PERIOD = JOURNEY_LIFETIME_PERIOD;
+export const JOURNEY_TEACHER_PERIOD = JOURNEY_LIFETIME_PERIOD;

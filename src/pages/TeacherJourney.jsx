@@ -4,10 +4,9 @@ export default function TeacherJourney() {
   return (
     <JourneyPageShell
       title="Мой путь LONGHUA"
-      subtitle="Ежемесячные титулы за проведённые уроки. История прошлых месяцев сохраняется."
-      periodLabelBuilder={(data) =>
-        data?.periodKey ? `Сезон ${data.periodKey}` : null
-      }
+      subtitle="Постоянные карьерные звания за все проведённые занятия. История сохраняется навсегда."
+      periodLabelBuilder={() => 'За всё время работы'}
+      showHistoryMonths={false}
     />
   );
 }

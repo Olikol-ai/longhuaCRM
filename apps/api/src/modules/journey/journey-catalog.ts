@@ -8,52 +8,82 @@ export type JourneyCatalogSeed = {
   description: string;
 };
 
+/**
+ * Former monthly teacher titles — kept in DB for historical awards,
+ * deactivated so they no longer drive current progress.
+ */
+export const LEGACY_MONTHLY_TEACHER_TITLE_CODES = [
+  'teacher_first_steps',
+  'teacher_junior_mentor',
+  'teacher_jade_master',
+  'teacher_great_dragon',
+  'teacher_jade_god',
+] as const;
+
 /** Canonical LONGHUA Journey title catalog (migration + runtime ensure). */
 export const JOURNEY_TITLE_SEEDS: JourneyCatalogSeed[] = [
   {
-    code: 'teacher_first_steps',
+    code: 'teacher_panda_novice',
     audience: 'teacher',
     threshold: 10,
     sortOrder: 10,
-    iconKey: 'seedling',
-    title: 'Первые шаги мастера',
-    description: '10 проведённых уроков за календарный месяц',
+    iconKey: 'panda_novice',
+    title: '🐼 Панда-новичок',
+    description: '10 проведённых занятий за всё время работы',
   },
   {
-    code: 'teacher_junior_mentor',
-    audience: 'teacher',
-    threshold: 30,
-    sortOrder: 20,
-    iconKey: 'mentor',
-    title: 'Младший наставник',
-    description: '30 проведённых уроков за календарный месяц',
-  },
-  {
-    code: 'teacher_jade_master',
-    audience: 'teacher',
-    threshold: 60,
-    sortOrder: 30,
-    iconKey: 'jade_dragon',
-    title: 'Нефритовый мастер',
-    description: '60 проведённых уроков за календарный месяц',
-  },
-  {
-    code: 'teacher_great_dragon',
+    code: 'teacher_brush_tamer',
     audience: 'teacher',
     threshold: 100,
-    sortOrder: 40,
-    iconKey: 'great_dragon',
-    title: 'Великий драконий наставник',
-    description: '100 проведённых уроков за календарный месяц',
+    sortOrder: 20,
+    iconKey: 'brush_tamer',
+    title: '🥢 Укротитель кисточки',
+    description: '100 проведённых занятий за всё время работы',
   },
   {
-    code: 'teacher_jade_god',
+    code: 'teacher_dragon_trainer',
     audience: 'teacher',
     threshold: 250,
+    sortOrder: 30,
+    iconKey: 'dragon_trainer',
+    title: '🐉 Дрессировщик драконов',
+    description: '250 проведённых занятий за всё время работы',
+  },
+  {
+    code: 'teacher_bamboo_keeper',
+    audience: 'teacher',
+    threshold: 500,
+    sortOrder: 40,
+    iconKey: 'bamboo_keeper',
+    title: '🏮 Хранитель мудрого бамбука',
+    description: '500 проведённых занятий за всё время работы',
+  },
+  {
+    code: 'teacher_five_tones',
+    audience: 'teacher',
+    threshold: 1000,
     sortOrder: 50,
-    iconKey: 'jade_god',
-    title: 'Нефритовый бог LONGHUA',
-    description: '250 проведённых уроков за календарный месяц — легендарное достижение',
+    iconKey: 'five_tones',
+    title: '🥋 Мастер пяти тонов',
+    description: '1 000 проведённых занятий за всё время работы',
+  },
+  {
+    code: 'teacher_sky_dragon',
+    audience: 'teacher',
+    threshold: 5000,
+    sortOrder: 60,
+    iconKey: 'sky_dragon',
+    title: '🐲 Повелитель небесного дракона',
+    description: '5 000 проведённых занятий за всё время работы',
+  },
+  {
+    code: 'teacher_longhua_legend',
+    audience: 'teacher',
+    threshold: 10000,
+    sortOrder: 70,
+    iconKey: 'longhua_legend',
+    title: '👑 Легенда LONGHUA',
+    description: '10 000 проведённых занятий за всё время работы',
   },
   {
     code: 'student_first_step',

@@ -10,8 +10,12 @@ import {
   JourneySubjectType,
   JourneyTitleEntity,
   JOURNEY_STUDENT_PERIOD,
+  JOURNEY_TEACHER_PERIOD,
 } from './entities';
-import { JOURNEY_TITLE_SEEDS } from './journey-catalog';
+import {
+  JOURNEY_TITLE_SEEDS,
+  LEGACY_MONTHLY_TEACHER_TITLE_CODES,
+} from './journey-catalog';
 
 @Injectable()
 export class JourneyAwardsService {
@@ -23,13 +27,24 @@ export class JourneyAwardsService {
   ) {}
 
   /**
-   * Idempotent catalog ensure for environments that create schema via synchronize
-   * (e2e) without running the seed migration INSERT.
+   * Idempotent catalog ensure:
+   * - upserts active seeds (lifetime teacher + student)
+   * - deactivates legacy monthly teacher titles (awards rows kept)
    */
   async ensureCatalog(): Promise<void> {
     for (const seed of JOURNEY_TITLE_SEEDS) {
       const existing = await this.titleRepo.findOne({ where: { code: seed.code } });
-      if (existing) continue;
+      if (existing) {
+        existing.audience = seed.audience;
+        existing.threshold = seed.threshold;
+        existing.sortOrder = seed.sortOrder;
+        existing.isActive = true;
+        existing.iconKey = seed.iconKey;
+        existing.title = seed.title;
+        existing.description = seed.description;
+        await this.titleRepo.save(existing);
+        continue;
+      }
       await this.titleRepo.save(
         this.titleRepo.create({
           code: seed.code,
@@ -42,6 +57,14 @@ export class JourneyAwardsService {
           description: seed.description,
         }),
       );
+    }
+
+    for (const code of LEGACY_MONTHLY_TEACHER_TITLE_CODES) {
+      const legacy = await this.titleRepo.findOne({ where: { code } });
+      if (legacy && legacy.isActive) {
+        legacy.isActive = false;
+        await this.titleRepo.save(legacy);
+      }
     }
   }
 
@@ -190,9 +213,7 @@ export class JourneyAwardsService {
       params.periodKey?.trim() ||
       (params.subjectType === 'student'
         ? JOURNEY_STUDENT_PERIOD
-        : (() => {
-            throw new BadRequestException('periodKey required for teacher awards');
-          })());
+        : JOURNEY_TEACHER_PERIOD);
 
     const existing = await this.awardRepo.findOne({
       where: {

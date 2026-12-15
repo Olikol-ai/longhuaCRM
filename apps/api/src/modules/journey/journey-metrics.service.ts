@@ -7,7 +7,7 @@ import {
 } from '../../common/time/calendar-month-bounds';
 import { LessonEntity } from '../lessons/entities/lesson.entity';
 import { AttendanceEntity } from '../lessons/entities/attendance.entity';
-import { JOURNEY_STUDENT_PERIOD } from './entities';
+import { JOURNEY_STUDENT_PERIOD, JOURNEY_TEACHER_PERIOD } from './entities';
 
 @Injectable()
 export class JourneyMetricsService {
@@ -41,10 +41,28 @@ export class JourneyMetricsService {
     };
   }
 
+  /**
+   * Lifetime SSOT for teacher Journey: every completed lesson row for this teacher.
+   * One group lesson = one row = one count.
+   */
+  async countTeacherCompletedLifetime(teacherId: string): Promise<number> {
+    const raw = await this.lessonRepo
+      .createQueryBuilder('l')
+      .select('COUNT(*)', 'cnt')
+      .where('l.teacher_id = :teacherId', { teacherId })
+      .andWhere(`l.status = 'completed'`)
+      .getRawOne<{ cnt: string }>();
+    return Number(raw?.cnt) || 0;
+  }
+
+  /** @deprecated Prefer countTeacherCompletedLifetime — kept for historical month reports. */
   async countTeacherCompleted(
     teacherId: string,
     periodKey: string,
   ): Promise<number> {
+    if (periodKey === JOURNEY_TEACHER_PERIOD || periodKey === 'lifetime') {
+      return this.countTeacherCompletedLifetime(teacherId);
+    }
     const { start, endExclusive } = this.boundsForPeriodKey(periodKey);
     const raw = await this.lessonRepo
       .createQueryBuilder('l')
@@ -92,5 +110,9 @@ export class JourneyMetricsService {
 
   studentPeriodKey(): string {
     return JOURNEY_STUDENT_PERIOD;
+  }
+
+  teacherPeriodKey(): string {
+    return JOURNEY_TEACHER_PERIOD;
   }
 }
