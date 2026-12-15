@@ -168,12 +168,14 @@ const AuthenticatedApp = () => {
 
           if (['Dashboard', 'Schedule', 'StudentDetail'].includes(path)) {
             element = <AdminRoute>{element}</AdminRoute>;
-          } else if (['TeacherDashboard', 'TeacherSchedule', 'TeacherAssessment', 'TeacherAssessmentReview', 'TeacherAssessmentReviewDetail', 'TeacherAssessmentResults', 'TeacherStudents'].includes(path)) {
+          } else if (['TeacherDashboard', 'TeacherJourney', 'TeacherSchedule', 'TeacherAssessment', 'TeacherAssessmentReview', 'TeacherAssessmentReviewDetail', 'TeacherAssessmentResults', 'TeacherStudents'].includes(path)) {
             element = <TeacherRoute>{element}</TeacherRoute>;
           } else if (['TutorDashboard', 'TutorSchedule', 'TutorStudents', 'TutorStats', 'TutorReferralLinks', 'TutorProfile'].includes(path)) {
             element = <TutorRoute>{element}</TutorRoute>;
-          } else if (['StudentDashboard', 'StudentLessons', 'StudentCertificates', 'StudentExams'].includes(path)) {
+          } else if (['StudentDashboard', 'StudentJourney', 'StudentLessons', 'StudentCertificates', 'StudentExams'].includes(path)) {
             element = <StudentRoute>{element}</StudentRoute>;
+          } else if (['AdminJourney'].includes(path)) {
+            element = <AdminRoute>{element}</AdminRoute>;
           }
 
           return <Route key={path} path={`/${path}`} element={element} />;

@@ -24,6 +24,7 @@ import { LessonsRepository } from './lessons.repository';
 import { LessonsScheduler } from './lessons.scheduler';
 import { LessonsService } from './lessons.service';
 import { TeacherStudentContactsModule } from '../teacher-student-contacts/teacher-student-contacts.module';
+import { JourneyModule } from '../journey/journey.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { TeacherStudentContactsModule } from '../teacher-student-contacts/teache
     TelegramModule,
     TeacherStudentContactsModule,
     StudentBalancesModule,
+    JourneyModule,
   ],
   controllers: [LessonsController],
   providers: [

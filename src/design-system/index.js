@@ -119,6 +119,8 @@ export { CertificateCard } from '@/design-system/domain/CertificateCard';
 export { StudentCard } from '@/design-system/domain/StudentCard';
 export { TeacherCard } from '@/design-system/domain/TeacherCard';
 export { AnalyticsCard } from '@/design-system/domain/AnalyticsCard';
+export { JourneyTitleCard } from '@/design-system/domain/JourneyTitleCard';
+export { JourneyProgress } from '@/design-system/domain/JourneyProgress';
 
 export { default as PageShell } from '@/components/responsive/PageShell';
 export { default as PageHeader } from '@/components/responsive/PageHeader';

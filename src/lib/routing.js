@@ -38,6 +38,7 @@ const EXACT_ROUTE_ACCESS = {
   '/UserManagement': ['admin'],
   '/LowBalanceStudents': ['admin'],
   '/AdminPanel': ['admin'],
+  '/AdminJourney': ['admin'],
   '/Groups': ['admin', 'teacher'],
   '/B2bSales': ['admin'],
   '/SalesManagerDashboard': ['admin', 'sales_manager'],
@@ -58,6 +59,7 @@ const EXACT_ROUTE_ACCESS = {
   '/LessonSeriesAdmin': ['admin'],
 
   '/TeacherDashboard': ['admin', 'teacher'],
+  '/TeacherJourney': ['admin', 'teacher'],
   '/TeacherSchedule': ['admin', 'teacher'],
   '/TeacherStudents': ['admin', 'teacher'],
   '/TeacherAssessment': ['admin', 'teacher'],
@@ -74,6 +76,7 @@ const EXACT_ROUTE_ACCESS = {
   '/TutorProfile': ['admin', 'tutor'],
 
   '/StudentDashboard': ['student'],
+  '/StudentJourney': ['student'],
   '/StudentLessons': ['student'],
   '/StudentLessonMaterials': ['student'],
   '/StudentCertificates': ['student'],

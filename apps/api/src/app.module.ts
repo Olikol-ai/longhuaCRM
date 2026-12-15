@@ -43,6 +43,7 @@ import { UsersModule } from './modules/users/users.module';
 import { AlfaBankModule } from './modules/alfabank/alfabank.module';
 import { TelegramModule } from './modules/telegram/telegram.module';
 import { ReceptionTelegramModule } from './modules/reception-telegram/reception-telegram.module';
+import { JourneyModule } from './modules/journey/journey.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { FunctionsModule } from './modules/functions/functions.module';
 import { SecureFilesModule } from './modules/files/secure-files.module';
@@ -142,6 +143,7 @@ function resolveEnvFilePaths(): string[] {
     AlfaBankModule,
     TelegramModule,
     ReceptionTelegramModule,
+    JourneyModule,
     WebhooksModule,
     FunctionsModule,
     SecureFilesModule,

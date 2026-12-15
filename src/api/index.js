@@ -28,6 +28,7 @@ import { lessonSeries } from './lesson-series.api';
 import { telegram } from './telegram.api';
 import { cryptoApi } from './crypto.api';
 import { b2b } from './b2b.api';
+import { journey } from './journey.api';
 import { apiUpload } from './http';
 
 export { getToken, setToken, apiFetch, TOKEN_KEY, onTokenChange } from './http';
@@ -61,6 +62,7 @@ export { lessonSeries } from './lesson-series.api';
 export { telegram } from './telegram.api';
 export { cryptoApi } from './crypto.api';
 export { b2b } from './b2b.api';
+export { journey } from './journey.api';
 
 /** Unified API client — all frontend requests go through /api/* */
 export const api = {
@@ -92,6 +94,7 @@ export const api = {
   telegram,
   crypto: cryptoApi,
   b2b,
+  journey,
   functions,
   schedule,
   uploads: {

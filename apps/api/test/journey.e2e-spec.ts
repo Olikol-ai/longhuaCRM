@@ -1,0 +1,336 @@
+import { INestApplication } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { calendarMonthBounds } from '../src/common/time/calendar-month-bounds';
+import { assertSafeTestDatabase } from './database-guard';
+import {
+  adminLogin,
+  api,
+  authHeader,
+  closeTestApp,
+  createTeacherUser,
+  createTestApp,
+  ensureDatabaseReady,
+  futureLessonDate,
+} from './e2e-helpers';
+
+describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
+  let app: INestApplication;
+  let adminToken: string;
+  const bounds = calendarMonthBounds();
+
+  beforeAll(async () => {
+    assertSafeTestDatabase();
+    await ensureDatabaseReady();
+    assertSafeTestDatabase();
+    app = await createTestApp();
+    const admin = await adminLogin(app);
+    adminToken = admin.token;
+  });
+
+  afterAll(async () => {
+    await closeTestApp(app);
+  });
+
+  function dayInCurrentMonth(day: number): string {
+    return `${bounds.currentMonth}-${String(day).padStart(2, '0')}`;
+  }
+
+  function dayInPreviousMonth(day: number): string {
+    return `${bounds.previousMonth}-${String(day).padStart(2, '0')}`;
+  }
+
+  async function createStudent(label: string, teacherId?: string): Promise<string> {
+    const res = await api(app)
+      .post('/api/students')
+      .set(authHeader(adminToken))
+      .send({
+        name: label,
+        status: 'active',
+        lessonBalance: 80,
+        ...(teacherId ? { assignedTeacherId: teacherId } : {}),
+      })
+      .expect(201);
+    return res.body.id as string;
+  }
+
+  async function createTeacher(label: string) {
+    const suffix = randomUUID().slice(0, 8);
+    return createTeacherUser(app, adminToken, {
+      email: `journey-${label.toLowerCase()}-${suffix}@test.local`,
+      password: 'TestTeacher123!',
+      name: `Journey ${label} ${suffix}`,
+    });
+  }
+
+  async function createLesson(params: {
+    teacherId: string;
+    studentId?: string;
+    groupId?: string;
+    date: string;
+    startTime: string;
+  }): Promise<string> {
+    const body: Record<string, unknown> = {
+      teacherId: params.teacherId,
+      lessonType: params.groupId ? 'group' : 'individual',
+      date: params.date,
+      startTime: params.startTime,
+      duration: 60,
+      status: 'planned',
+    };
+    if (params.groupId) body.groupId = params.groupId;
+    else body.primaryStudentId = params.studentId;
+
+    const lesson = await api(app)
+      .post('/api/lessons')
+      .set(authHeader(adminToken))
+      .send(body);
+    if (lesson.status !== 201) {
+      throw new Error(`create lesson failed: ${JSON.stringify(lesson.body)}`);
+    }
+    return lesson.body.id as string;
+  }
+
+  async function completeLesson(lessonId: string): Promise<void> {
+    await api(app)
+      .patch(`/api/lessons/${lessonId}/complete`)
+      .set(authHeader(adminToken))
+      .expect(200);
+  }
+
+  it('grants teacher monthly titles at thresholds and counts group lesson once', async () => {
+    const teacher = await createTeacher('T1');
+    const s1 = await createStudent('JS1', teacher.teacherId);
+    const s2 = await createStudent('JS2', teacher.teacherId);
+    const suffix = randomUUID().slice(0, 6);
+    const group = await api(app)
+      .post('/api/groups')
+      .set(authHeader(adminToken))
+      .send({
+        name: `Journey Group ${suffix}`,
+        teacherId: teacher.teacherId,
+        status: 'active',
+      })
+      .expect(201);
+    const groupId = group.body.id as string;
+    await api(app)
+      .post(`/api/groups/${groupId}/members`)
+      .set(authHeader(adminToken))
+      .send({ studentId: s1 })
+      .expect((res) => expect(res.status).toBeLessThan(300));
+    await api(app)
+      .post(`/api/groups/${groupId}/members`)
+      .set(authHeader(adminToken))
+      .send({ studentId: s2 })
+      .expect((res) => expect(res.status).toBeLessThan(300));
+
+    // 9 individual + 1 group on distinct days — no time collision.
+    for (let i = 0; i < 9; i += 1) {
+      const id = await createLesson({
+        teacherId: teacher.teacherId,
+        studentId: s1,
+        date: dayInCurrentMonth(i + 1),
+        startTime: '10:00',
+      });
+      await completeLesson(id);
+    }
+    const groupLesson = await createLesson({
+      teacherId: teacher.teacherId,
+      groupId,
+      date: dayInCurrentMonth(10),
+      startTime: '10:00',
+    });
+    await completeLesson(groupLesson);
+
+    const me = await api(app)
+      .get('/api/journey/me')
+      .set(authHeader(teacher.token))
+      .expect(200);
+
+    expect(me.body.subject_type).toBe('teacher');
+    expect(me.body.metric_value).toBe(10);
+    expect(me.body.period_key).toBe(bounds.currentMonth);
+    expect(me.body.current_title?.code).toBe('teacher_first_steps');
+    expect(
+      (me.body.awards as Array<{ title_code: string }>).some(
+        (a) => a.title_code === 'teacher_first_steps',
+      ),
+    ).toBe(true);
+
+    const adminStudent = await api(app)
+      .get(`/api/journey/admin/students/${s1}`)
+      .set(authHeader(adminToken))
+      .expect(200);
+    // 9 individual + 1 group = 10 visits for s1
+    expect(adminStudent.body.metric_value).toBeGreaterThanOrEqual(10);
+
+    const adminStudent2 = await api(app)
+      .get(`/api/journey/admin/students/${s2}`)
+      .set(authHeader(adminToken))
+      .expect(200);
+    // Group lesson only for s2
+    expect(adminStudent2.body.metric_value).toBe(1);
+  });
+
+  it('excludes cancelled lessons from teacher metrics', async () => {
+    const teacher = await createTeacher('T2');
+    const student = await createStudent('JS3', teacher.teacherId);
+    const planned = await createLesson({
+      teacherId: teacher.teacherId,
+      studentId: student,
+      date: futureLessonDate(3),
+      startTime: '10:00',
+    });
+    await api(app)
+      .patch(`/api/lessons/${planned}/cancel`)
+      .set(authHeader(adminToken))
+      .expect(200);
+
+    const me = await api(app)
+      .get('/api/journey/me')
+      .set(authHeader(teacher.token))
+      .expect(200);
+    expect(me.body.metric_value).toBe(0);
+  });
+
+  it('keeps previous month history after current month activity (Moscow bounds)', async () => {
+    const teacher = await createTeacher('T3');
+    const student = await createStudent('JS4', teacher.teacherId);
+    const prevLesson = await createLesson({
+      teacherId: teacher.teacherId,
+      studentId: student,
+      date: dayInPreviousMonth(5),
+      startTime: '11:00',
+    });
+    await completeLesson(prevLesson);
+
+    const backfill = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=false')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(backfill.status);
+
+    const curLesson = await createLesson({
+      teacherId: teacher.teacherId,
+      studentId: student,
+      date: dayInCurrentMonth(12),
+      startTime: '12:00',
+    });
+    await completeLesson(curLesson);
+
+    const history = await api(app)
+      .get('/api/journey/me/history')
+      .set(authHeader(teacher.token))
+      .expect(200);
+
+    const months = history.body.history_months as Array<{
+      period_key: string;
+      count: number;
+    }>;
+    expect(Array.isArray(months)).toBe(true);
+    expect(months.some((m) => m.period_key === bounds.previousMonth && m.count >= 1)).toBe(
+      true,
+    );
+    expect(months.some((m) => m.period_key === bounds.currentMonth && m.count >= 1)).toBe(
+      true,
+    );
+
+    const me = await api(app)
+      .get('/api/journey/me')
+      .set(authHeader(teacher.token))
+      .expect(200);
+    expect(me.body.period_key).toBe(bounds.currentMonth);
+  });
+
+  it('student lifetime visits span months', async () => {
+    const teacher = await createTeacher('T6');
+    const student = await createStudent('JSLifetime', teacher.teacherId);
+    const prev = await createLesson({
+      teacherId: teacher.teacherId,
+      studentId: student,
+      date: dayInPreviousMonth(8),
+      startTime: '09:00',
+    });
+    await completeLesson(prev);
+    const cur = await createLesson({
+      teacherId: teacher.teacherId,
+      studentId: student,
+      date: dayInCurrentMonth(8),
+      startTime: '09:00',
+    });
+    await completeLesson(cur);
+
+    const adminStudent = await api(app)
+      .get(`/api/journey/admin/students/${student}`)
+      .set(authHeader(adminToken))
+      .expect(200);
+    expect(adminStudent.body.metric_value).toBeGreaterThanOrEqual(2);
+    expect(adminStudent.body.period_key).toBe('lifetime');
+  });
+
+  it('ack notifications only once', async () => {
+    const teacher = await createTeacher('T4');
+    const student = await createStudent('JS5', teacher.teacherId);
+    for (let i = 0; i < 10; i += 1) {
+      const id = await createLesson({
+        teacherId: teacher.teacherId,
+        studentId: student,
+        date: dayInCurrentMonth(i + 1),
+        startTime: '15:00',
+      });
+      await completeLesson(id);
+    }
+
+    const me1 = await api(app)
+      .get('/api/journey/me')
+      .set(authHeader(teacher.token))
+      .expect(200);
+    const congrats = me1.body.congratulations as Array<{ id: string }>;
+    expect(congrats.length).toBeGreaterThan(0);
+
+    const ack = await api(app)
+      .post('/api/journey/me/ack-notifications')
+      .set(authHeader(teacher.token))
+      .send({ awardIds: congrats.map((c) => c.id) });
+    expect([200, 201]).toContain(ack.status);
+
+    const me2 = await api(app)
+      .get('/api/journey/me')
+      .set(authHeader(teacher.token))
+      .expect(200);
+    expect(me2.body.congratulations).toEqual([]);
+  });
+
+  it('blocks teacher from mutating titles and self manual award', async () => {
+    const teacher = await createTeacher('T5');
+    await api(app)
+      .patch('/api/journey/admin/titles/teacher_first_steps')
+      .set(authHeader(teacher.token))
+      .send({ threshold: 1 })
+      .expect(403);
+
+    await api(app)
+      .post('/api/journey/admin/manual-award')
+      .set(authHeader(teacher.token))
+      .send({
+        subjectType: 'teacher',
+        subjectId: teacher.teacherId,
+        titleCode: 'teacher_jade_god',
+        periodKey: bounds.currentMonth,
+        reason: 'hack',
+      })
+      .expect(403);
+  });
+
+  it('idempotent backfill does not duplicate awards', async () => {
+    const first = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=false')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(first.status);
+    const second = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=false')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(second.status);
+    expect(first.body.teachers_processed).toBeGreaterThan(0);
+    expect(second.body.teacher_awards_granted).toBe(0);
+    expect(second.body.student_awards_granted).toBe(0);
+  });
+});

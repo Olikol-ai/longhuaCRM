@@ -1,0 +1,95 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { TeacherEntity } from '../teachers/entities/teacher.entity';
+import { StudentEntity } from '../students/entities/student.entity';
+import { JourneyAwardsService } from './journey-awards.service';
+import { JourneyMetricsService } from './journey-metrics.service';
+
+export type JourneyBackfillReport = {
+  dryRun: boolean;
+  teachersProcessed: number;
+  teacherMonthsProcessed: number;
+  teacherAwardsGranted: number;
+  studentsProcessed: number;
+  studentAwardsGranted: number;
+  ambiguities: string[];
+};
+
+@Injectable()
+export class JourneyBackfillService {
+  private readonly logger = new Logger(JourneyBackfillService.name);
+
+  constructor(
+    @InjectRepository(TeacherEntity)
+    private readonly teacherRepo: Repository<TeacherEntity>,
+    @InjectRepository(StudentEntity)
+    private readonly studentRepo: Repository<StudentEntity>,
+    private readonly metrics: JourneyMetricsService,
+    private readonly awards: JourneyAwardsService,
+  ) {}
+
+  async run(options?: { dryRun?: boolean }): Promise<JourneyBackfillReport> {
+    const dryRun = options?.dryRun === true;
+    const report: JourneyBackfillReport = {
+      dryRun,
+      teachersProcessed: 0,
+      teacherMonthsProcessed: 0,
+      teacherAwardsGranted: 0,
+      studentsProcessed: 0,
+      studentAwardsGranted: 0,
+      ambiguities: [],
+    };
+
+    const teachers = await this.teacherRepo.find({ select: ['id', 'name'] });
+    for (const teacher of teachers) {
+      report.teachersProcessed += 1;
+      const months = await this.metrics.listTeacherCompletedMonths(teacher.id);
+      for (const month of months) {
+        report.teacherMonthsProcessed += 1;
+        if (dryRun) {
+          const titles = await this.awards.listActiveTitles('teacher');
+          const eligible = titles.filter(
+            (t) => t.threshold != null && t.threshold <= month.count,
+          ).length;
+          report.teacherAwardsGranted += eligible;
+          continue;
+        }
+        const { granted } = await this.awards.syncThresholdAwards({
+          subjectType: 'teacher',
+          subjectId: teacher.id,
+          audience: 'teacher',
+          periodKey: month.periodKey,
+          metricValue: month.count,
+        });
+        report.teacherAwardsGranted += granted.length;
+      }
+    }
+
+    const students = await this.studentRepo.find({ select: ['id', 'name'] });
+    for (const student of students) {
+      report.studentsProcessed += 1;
+      const count = await this.metrics.countStudentAttendedLifetime(student.id);
+      if (dryRun) {
+        const titles = await this.awards.listActiveTitles('student');
+        report.studentAwardsGranted += titles.filter(
+          (t) => t.threshold != null && t.threshold <= count,
+        ).length;
+        continue;
+      }
+      const { granted } = await this.awards.syncThresholdAwards({
+        subjectType: 'student',
+        subjectId: student.id,
+        audience: 'student',
+        periodKey: this.metrics.studentPeriodKey(),
+        metricValue: count,
+      });
+      report.studentAwardsGranted += granted.length;
+    }
+
+    this.logger.log(
+      `Journey backfill ${dryRun ? 'dry-run' : 'apply'}: teachers=${report.teachersProcessed} months=${report.teacherMonthsProcessed} students=${report.studentsProcessed}`,
+    );
+    return report;
+  }
+}

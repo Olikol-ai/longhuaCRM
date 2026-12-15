@@ -1,5 +1,6 @@
 import { PendingRegistrationEntity } from '../modules/auth/entities/pending-registration.entity';
 import { RECEPTION_TELEGRAM_ENTITIES } from '../modules/reception-telegram/entities';
+import { JOURNEY_ENTITIES } from '../modules/journey/entities';
 import { AuditLogEntity } from '../modules/audit/entities/audit-log.entity';
 import { CertificateEntity } from '../modules/certificates/entities/certificate.entity';
 import { CertificateHistoryEntity } from '../modules/certificates/entities/certificate-history.entity';
@@ -121,4 +122,5 @@ export const ALL_V2_ENTITIES = [
   ...EXAM_CONTENT_ENTITIES,
   ...B2B_SALES_ENTITIES,
   ...RECEPTION_TELEGRAM_ENTITIES,
+  ...JOURNEY_ENTITIES,
 ];

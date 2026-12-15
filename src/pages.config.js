@@ -59,7 +59,10 @@ import StudentDashboard from './pages/StudentDashboard';
 import StudentDetail from './pages/StudentDetail';
 import StudentLessons from './pages/StudentLessons';
 import TeacherDashboard from './pages/TeacherDashboard';
+import TeacherJourney from './pages/TeacherJourney';
 import TeacherSchedule from './pages/TeacherSchedule';
+import StudentJourney from './pages/StudentJourney';
+import AdminJourney from './pages/AdminJourney';
 import TutorDashboard from './pages/TutorDashboard';
 import TutorSchedule from './pages/TutorSchedule';
 import TutorStudents from './pages/TutorStudents';
@@ -77,9 +80,12 @@ export const PAGES = {
     "Settings": Settings,
     "StudentDashboard": StudentDashboard,
     "StudentDetail": StudentDetail,
+    "StudentJourney": StudentJourney,
     "StudentLessons": StudentLessons,
     "TeacherDashboard": TeacherDashboard,
+    "TeacherJourney": TeacherJourney,
     "TeacherSchedule": TeacherSchedule,
+    "AdminJourney": AdminJourney,
     "TutorDashboard": TutorDashboard,
     "TutorSchedule": TutorSchedule,
     "TutorStudents": TutorStudents,

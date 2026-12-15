@@ -23,6 +23,7 @@ import {
   Bell,
   Briefcase,
   Wallet,
+  Sparkles,
 } from "lucide-react";
 import { useTheme } from "@/lib/ThemeContext";
 import { useAuth } from "@/lib/AuthContext";
@@ -60,11 +61,13 @@ const adminNav = [
   { name: "HSK Academy", icon: Award, page: "HskAcademy" },
   { name: "Студия HSK", icon: BookOpen, page: "ExamContent" },
   { name: "Проверочные работы", icon: ClipboardList, page: "AdminAssessment" },
+  { name: "Journey", icon: Sparkles, page: "AdminJourney" },
   { name: "Настройки", icon: Settings, page: "Settings" },
 ];
 
 const teacherNav = [
   { name: "Главная", icon: LayoutDashboard, page: "TeacherDashboard" },
+  { name: "Мой путь LONGHUA", icon: Sparkles, page: "TeacherJourney" },
   { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Моё расписание", icon: Calendar, page: "TeacherSchedule" },
   { name: "Группы", icon: Users, page: "Groups" },
@@ -98,6 +101,7 @@ const tutorNav = [
 
 const studentNav = [
   { name: "Главная", icon: LayoutDashboard, page: "StudentDashboard" },
+  { name: "Мой путь LONGHUA", icon: Sparkles, page: "StudentJourney" },
   { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Мои уроки", icon: Calendar, page: "StudentLessons" },
   { name: "Мои материалы", icon: BookOpen, page: "StudentLessonMaterials" },

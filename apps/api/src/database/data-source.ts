@@ -100,6 +100,7 @@ import { AssignmentExtraAttempts1747700000000 } from './migrations/1747700000000
 import { AssignmentLearnerAttemptQuotas1747800000000 } from './migrations/1747800000000-AssignmentLearnerAttemptQuotas';
 import { AuditSecurityPerfIndexes1747900000000 } from './migrations/1747900000000-AuditSecurityPerfIndexes';
 import { ReceptionTelegramFoundation1748000000000 } from './migrations/1748000000000-ReceptionTelegramFoundation';
+import { LonghuaJourneyFoundation1748200000000 } from './migrations/1748200000000-LonghuaJourneyFoundation';
 
 export default new DataSource({
   ...getDatabaseDataSourceOptions(),
@@ -203,6 +204,7 @@ export default new DataSource({
     AssignmentLearnerAttemptQuotas1747800000000,
     AuditSecurityPerfIndexes1747900000000,
     ReceptionTelegramFoundation1748000000000,
+    LonghuaJourneyFoundation1748200000000,
   ],
   synchronize: false,
 });

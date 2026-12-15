@@ -68,6 +68,7 @@ import {
   LessonRecurrenceApplyScope,
   normalizeLessonRecurrenceApplyScope,
 } from './dto/lesson-recurrence.dto';
+import { JourneySyncService } from '../journey/journey-sync.service';
 
 import {
   shouldDeductLessonBalance,
@@ -122,8 +123,26 @@ export class LessonsService {
     private readonly events: EventEmitter2,
     private readonly contactBalanceService: TeacherStudentContactBalanceService,
     private readonly recurrenceExceptions: LessonRecurrenceExceptionsService,
+    private readonly journeySync: JourneySyncService,
     @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
+
+  private async notifyJourney(lesson: LessonEntity): Promise<void> {
+    const attendanceRows = await this.dataSource.getRepository(AttendanceEntity).find({
+      where: { lessonId: lesson.id },
+    });
+    const studentIds = attendanceRows
+      .map((row) => row.studentId)
+      .filter((id): id is string => Boolean(id));
+    if (lesson.primaryStudentId) {
+      studentIds.push(lesson.primaryStudentId);
+    }
+    await this.journeySync.afterLessonChange({
+      teacherId: lesson.teacherId,
+      lessonDate: lesson.date,
+      studentIds,
+    });
+  }
 
   async findAll(actor: JwtPayload): Promise<LessonEntity[]> {
     const where = await this.lessonAccess.scopeLessonFilter(actor, {});
@@ -2347,6 +2366,7 @@ export class LessonsService {
     if (!completed) {
       throw new NotFoundException('Lesson not found');
     }
+    await this.notifyJourney(completed);
     const withNames = await this.repository.findById(completed.id);
     return (await this.attachDisplayNames([withNames ?? completed]))[0];
   }
@@ -2393,9 +2413,13 @@ export class LessonsService {
     }
 
     try {
-      return await this.finalizeLessonCompletion(id, {
+      const completed = await this.finalizeLessonCompletion(id, {
         attendanceStatus: 'attended',
       });
+      if (completed) {
+        await this.notifyJourney(completed);
+      }
+      return completed;
     } catch (error) {
       if (error instanceof ConflictException) {
         return null;
@@ -2987,6 +3011,18 @@ export class LessonsService {
             manager,
           );
         }
+      }
+
+      const lesson = await manager.getRepository(LessonEntity).findOne({
+        where: { id: existing.lessonId },
+      });
+      if (lesson) {
+        // Fire-and-forget outside TX would be ideal; sync is idempotent and best-effort.
+        void this.journeySync.afterLessonChange({
+          teacherId: lesson.teacherId,
+          lessonDate: lesson.date,
+          studentIds: existing.studentId ? [existing.studentId] : [],
+        });
       }
 
       return row;
