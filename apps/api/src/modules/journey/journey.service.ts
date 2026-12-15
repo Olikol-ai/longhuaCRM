@@ -84,6 +84,115 @@ export class JourneyService {
     };
   }
 
+  /**
+   * Full achievement collection for UI: every active title (earned + locked),
+   * category progress, summary counts, and recent awards. Does not mutate history.
+   */
+  private buildCollection(params: {
+    audience: 'teacher' | 'student';
+    titles: JourneyTitleEntity[];
+    lifetimeAwards: Array<{
+      id: string;
+      titleCode: string;
+      source: string;
+      metricValue: number;
+      awardedAt: Date;
+      title?: JourneyTitleEntity | null;
+    }>;
+    metricValue: number;
+  }) {
+    const category =
+      params.audience === 'teacher'
+        ? {
+            id: 'teaching',
+            name: 'Преподавание',
+            description: 'Карьерные звания за все проведённые занятия',
+          }
+        : {
+            id: 'attendance',
+            name: 'Посещаемость',
+            description: 'Звания за все подтверждённые посещения',
+          };
+
+    const awardByCode = new Map(
+      params.lifetimeAwards.map((award) => [award.titleCode, award]),
+    );
+    const unit = params.audience === 'teacher' ? 'занятий' : 'посещений';
+
+    const achievements = params.titles.map((title) => {
+      const award = awardByCode.get(title.code);
+      const earned = Boolean(award);
+      const target = title.threshold;
+      let progress: {
+        current: number;
+        target: number;
+        percent: number;
+        unit: string;
+      } | null = null;
+      if (target != null) {
+        const rawPct = Math.round(
+          (params.metricValue / Math.max(target, 1)) * 100,
+        );
+        progress = {
+          current: params.metricValue,
+          target,
+          percent: earned ? 100 : Math.min(100, Math.max(0, rawPct)),
+          unit,
+        };
+      }
+      return {
+        code: title.code,
+        categoryId: category.id,
+        status: earned ? ('earned' as const) : ('locked' as const),
+        title: this.serializeTitle(title),
+        awardedAt: award?.awardedAt ?? null,
+        awardId: award?.id ?? null,
+        source: award?.source ?? null,
+        metricValueAtAward: award?.metricValue ?? null,
+        progress,
+      };
+    });
+
+    const earnedCount = achievements.filter((row) => row.status === 'earned')
+      .length;
+    const total = achievements.length;
+    const percent = total ? Math.round((earnedCount / total) * 100) : 0;
+
+    const recentAwards = [...params.lifetimeAwards]
+      .sort(
+        (a, b) =>
+          new Date(b.awardedAt).getTime() - new Date(a.awardedAt).getTime(),
+      )
+      .slice(0, 5)
+      .map((award) => ({
+        id: award.id,
+        titleCode: award.titleCode,
+        title:
+          award.title
+            ? this.serializeTitle(award.title)
+            : this.serializeTitle(
+                params.titles.find((t) => t.code === award.titleCode) || null,
+              ),
+        awardedAt: award.awardedAt,
+        source: award.source,
+        metricValue: award.metricValue,
+      }));
+
+    return {
+      summary: { earned: earnedCount, total, percent },
+      categories: [
+        {
+          ...category,
+          earned: earnedCount,
+          total,
+          percent,
+        },
+      ],
+      achievements,
+      recentAwards,
+    };
+  }
+
   async getMyProgress(actor: JwtPayload) {
     const role = normalizeRole(actor.role);
     if (role === 'teacher') {
@@ -117,6 +226,13 @@ export class JourneyService {
     // Informational only — career progress is lifetime, not monthly.
     const months = await this.metrics.listTeacherCompletedMonths(id);
 
+    const collection = this.buildCollection({
+      audience: 'teacher',
+      titles,
+      lifetimeAwards: careerAwards,
+      metricValue,
+    });
+
     return {
       subjectType: 'teacher' as const,
       subjectId: id,
@@ -127,6 +243,7 @@ export class JourneyService {
       nextTitle: this.serializeTitle(progress.nextTitle),
       remaining: progress.remaining,
       titles: titles.map((t) => this.serializeTitle(t)),
+      ...collection,
       periodAwards: careerAwards.map((a) => ({
         id: a.id,
         titleCode: a.titleCode,
@@ -175,6 +292,16 @@ export class JourneyService {
       subjectId: id,
     });
 
+    const lifetimeAwards = allAwards.filter(
+      (a) => a.periodKey === this.metrics.studentPeriodKey(),
+    );
+    const collection = this.buildCollection({
+      audience: 'student',
+      titles,
+      lifetimeAwards,
+      metricValue,
+    });
+
     return {
       subjectType: 'student' as const,
       subjectId: id,
@@ -185,6 +312,17 @@ export class JourneyService {
       nextTitle: this.serializeTitle(progress.nextTitle),
       remaining: progress.remaining,
       titles: titles.map((t) => this.serializeTitle(t)),
+      ...collection,
+      periodAwards: lifetimeAwards.map((a) => ({
+        id: a.id,
+        titleCode: a.titleCode,
+        title: a.title ? this.serializeTitle(a.title) : null,
+        periodKey: a.periodKey,
+        source: a.source,
+        metricValue: a.metricValue,
+        awardedAt: a.awardedAt,
+        reason: a.reason,
+      })),
       awards: allAwards.map((a) => ({
         id: a.id,
         titleCode: a.titleCode,

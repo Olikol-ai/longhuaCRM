@@ -167,6 +167,24 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       ),
     ).toBe(true);
 
+    // Full achievement collection: earned + locked titles visible together.
+    expect(me.body.summary?.total).toBe(7);
+    expect(me.body.summary?.earned).toBe(1);
+    expect(Array.isArray(me.body.achievements)).toBe(true);
+    expect(me.body.achievements).toHaveLength(7);
+    const earnedRows = (
+      me.body.achievements as Array<{ status: string; code: string }>
+    ).filter((row) => row.status === 'earned');
+    const lockedRows = (
+      me.body.achievements as Array<{ status: string; code: string }>
+    ).filter((row) => row.status === 'locked');
+    expect(earnedRows.some((row) => row.code === 'teacher_panda_novice')).toBe(
+      true,
+    );
+    expect(lockedRows.length).toBe(6);
+    expect(me.body.categories?.[0]?.id).toBe('teaching');
+    expect(Array.isArray(me.body.recent_awards)).toBe(true);
+
     const adminStudent = await api(app)
       .get(`/api/journey/admin/students/${s1}`)
       .set(authHeader(adminToken))
