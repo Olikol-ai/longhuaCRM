@@ -25,12 +25,12 @@ export function parentOf(pageName, searchParams = null) {
       if (from === 'prep') return { page: 'HskAcademyPreparation', label: 'Моя подготовка' };
       return { page: 'HskAcademy', label: 'Обзор' };
     case 'ExamContent':
-      return { page: 'HskAcademy', label: 'LONGHUA Экзамены' };
+      return { page: 'HskAcademy', label: 'Подготовка к HSK' };
     case 'ExamContentBank':
     case 'ExamContentMedia':
     case 'ExamContentExams':
     case 'ExamContentOps':
-      return { page: 'ExamContent', label: 'Банк заданий LONGHUA' };
+      return { page: 'ExamContent', label: 'Банк заданий HSK' };
     default:
       return null;
   }

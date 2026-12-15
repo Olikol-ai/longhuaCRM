@@ -22,13 +22,14 @@ const PAGE_BY_ACTIVE = {
 
 export default function HskAcademyShell({ active, children, title, description }) {
   const { user } = useAuth();
-  const canBank = canManageHskAcademyContent(user?.role);
+  // Bank is an admin content tool — keep out of teacher-facing navigation chrome.
+  const canBank = user?.role === 'admin' && canManageHskAcademyContent(user?.role);
   const tabs = canBank
     ? [
         ...TABS,
         {
           id: 'bank',
-          label: 'Банк заданий LONGHUA',
+          label: 'Банк заданий HSK',
           shortLabel: 'Банк',
           page: 'ExamContentBank',
         },
@@ -42,16 +43,16 @@ export default function HskAcademyShell({ active, children, title, description }
       <div className="min-w-0 space-y-2">
         <AcademyBackButton page={backPage} />
         <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-          {title || 'LONGHUA Экзамены'}
+          {title || 'Подготовка к HSK'}
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-          {description || 'Подготовка к HSK: тренировки, пробные экзамены и личный прогресс.'}
+          {description || 'Тренировки, пробные экзамены и личный прогресс.'}
         </p>
       </div>
 
       <nav
         className="flex gap-1 sm:gap-2 overflow-x-auto border-b border-border pb-2 -mx-1 px-1"
-        aria-label="LONGHUA Экзамены"
+        aria-label="Подготовка к HSK"
       >
         {tabs.map((tab) => {
           const isActive = active === tab.id;

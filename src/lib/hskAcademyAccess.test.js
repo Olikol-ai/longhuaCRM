@@ -66,13 +66,21 @@ describe('hskAcademyAccess (school Longhua only)', () => {
     assert.doesNotMatch(tutorBlock, /HskAcademy/);
     assert.doesNotMatch(tutorBlock, /ExamContent/);
     assert.doesNotMatch(tutorBlock, /LONGHUA Экзамены/);
+    assert.doesNotMatch(tutorBlock, /Подготовка к HSK/);
 
     const tutorStudentBlock = layout.slice(
       layout.indexOf('const tutorStudentNav'),
-      layout.indexOf('const NAV_BY_ROLE'),
+      layout.indexOf('const salesManagerNav'),
     );
     assert.doesNotMatch(tutorStudentBlock, /HskAcademy/);
     assert.doesNotMatch(tutorStudentBlock, /ExamContent/);
+
+    const teacherBlock = layout.slice(
+      layout.indexOf('const teacherNav'),
+      layout.indexOf('const tutorNav'),
+    );
+    assert.doesNotMatch(teacherBlock, /HskAcademy/);
+    assert.doesNotMatch(teacherBlock, /ExamContent/);
   });
 
   it('API controllers enforce school roles', () => {

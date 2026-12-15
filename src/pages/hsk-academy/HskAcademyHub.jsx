@@ -101,8 +101,8 @@ export default function HskAcademyHub() {
       icon: Trophy,
       label: 'Случайный экзамен',
     },
-    ...(canBank
-      ? [{ to: createPageUrl('ExamContent'), icon: Database, label: 'Банк заданий LONGHUA' }]
+    ...(user?.role === 'admin' && canBank
+      ? [{ to: createPageUrl('ExamContent'), icon: Database, label: 'Банк заданий HSK' }]
       : []),
   ];
 

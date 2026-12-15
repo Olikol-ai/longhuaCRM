@@ -269,7 +269,7 @@ export default function ExamContentBank() {
   return (
     <ExamContentShell
       active="bank"
-      title="Банк заданий LONGHUA"
+      title="Банк заданий HSK"
       description="Только задания для подготовки к HSK. Они не появляются в «Мои вопросы» и не подставляются в домашние задания."
     >
       <div className="rounded-lg border border-border p-4 space-y-3 bg-card">

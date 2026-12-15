@@ -43,7 +43,7 @@ export default function ExamFocusChrome({
           </div>
 
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium truncate leading-tight">{title || 'LONGHUA Экзамены'}</p>
+            <p className="text-sm font-medium truncate leading-tight">{title || 'Подготовка к HSK'}</p>
             <p className="text-[11px] sm:text-xs text-muted-foreground truncate leading-tight mt-0.5">
               {[sectionLabel, counterLabel, saveLabel].filter(Boolean).join(' · ')}
             </p>

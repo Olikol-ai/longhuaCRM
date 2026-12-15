@@ -58,27 +58,30 @@ const adminNav = [
   { name: "Сертификаты", icon: Award, page: "Certificates" },
   { name: "Платежи", icon: CreditCard, page: "Payments" },
   { name: "Материалы", icon: BookOpen, page: "MaterialsHub" },
-  { name: "LONGHUA Экзамены", icon: Award, page: "HskAcademy" },
-  { name: "Банк заданий LONGHUA", icon: BookOpen, page: "ExamContent" },
+  { name: "Подготовка к HSK", icon: Award, page: "HskAcademy" },
+  { name: "Банк заданий HSK", icon: BookOpen, page: "ExamContent" },
   { name: "Проверочные работы", icon: ClipboardList, page: "AdminAssessment" },
   { name: "Journey", icon: Sparkles, page: "AdminJourney" },
   { name: "Настройки", icon: Settings, page: "Settings" },
 ];
 
+/** Teacher exam block (exactly four entries, in this order). */
+const teacherExamNav = [
+  { name: "Домашние задания", icon: NotebookPen, page: "HomeworkList" },
+  { name: "Каталог экзаменов", icon: ClipboardList, page: "AssessmentExams" },
+  { name: "Мои вопросы", icon: BookOpen, page: "AssessmentQuestions" },
+  { name: "Мои экзамены", icon: ClipboardList, page: "TeacherAssessment" },
+];
+
 const teacherNav = [
   { name: "Главная", icon: LayoutDashboard, page: "TeacherDashboard" },
-  { name: "Мой путь LONGHUA", icon: Sparkles, page: "TeacherJourney" },
+  { name: "Мой путь", icon: Sparkles, page: "TeacherJourney" },
   { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Моё расписание", icon: Calendar, page: "TeacherSchedule" },
   { name: "Группы", icon: Users, page: "Groups" },
   { name: "Ученики", icon: Users, page: "TeacherStudents" },
   { name: "Платежи", icon: CreditCard, page: "Payments" },
-  { name: "LONGHUA Экзамены", icon: Award, page: "HskAcademy" },
-  { name: "Банк заданий LONGHUA", icon: BookOpen, page: "ExamContent" },
-  { name: "Мои экзамены", icon: ClipboardList, page: "TeacherAssessment" },
-  { name: "Мои вопросы", icon: BookOpen, page: "AssessmentQuestions" },
-  { name: "Каталог экзаменов", icon: ClipboardList, page: "AssessmentExams" },
-  { name: "Домашние задания", icon: NotebookPen, page: "HomeworkList" },
+  ...teacherExamNav,
   { name: "Материалы", icon: BookOpen, page: "MaterialsHub" },
   { name: "Профиль", icon: UserCircle, page: "Profile" },
   { name: "Настройки", icon: Settings, page: "Settings" },
@@ -101,14 +104,14 @@ const tutorNav = [
 
 const studentNav = [
   { name: "Главная", icon: LayoutDashboard, page: "StudentDashboard" },
-  { name: "Мой путь LONGHUA", icon: Sparkles, page: "StudentJourney" },
+  { name: "Мой путь", icon: Sparkles, page: "StudentJourney" },
   { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Мои уроки", icon: Calendar, page: "StudentLessons" },
   { name: "Мои материалы", icon: BookOpen, page: "StudentLessonMaterials" },
-  { name: "LONGHUA Экзамены", icon: Award, page: "HskAcademy" },
-  { name: "Мои сертификаты", icon: Award, page: "StudentCertificates" },
-  { name: "Мои экзамены", icon: ClipboardList, page: "StudentExams" },
   { name: "Домашние задания", icon: NotebookPen, page: "HomeworkViewer" },
+  { name: "Мои экзамены", icon: ClipboardList, page: "StudentExams" },
+  { name: "Тренировки HSK", icon: Award, page: "HskAcademy" },
+  { name: "Мои сертификаты", icon: Award, page: "StudentCertificates" },
   { name: "Профиль", icon: UserCircle, page: "Profile" },
   { name: "Настройки", icon: Settings, page: "Settings" },
 ];
@@ -133,6 +136,45 @@ const NAV_BY_ROLE = {
   student: studentNav,
   tutor_student: tutorStudentNav,
   sales_manager: salesManagerNav,
+};
+
+/** Child pages that should keep a parent sidebar item highlighted. */
+const NAV_CHILD_PAGES = {
+  HskAcademy: [
+    'HskAcademyPractice',
+    'HskAcademyMock',
+    'HskAcademyPreparation',
+    'HskAcademyTake',
+    'HskAcademyResult',
+    'HskAcademyBank',
+  ],
+  ExamContent: [
+    'ExamContentBank',
+    'ExamContentMedia',
+    'ExamContentExams',
+    'ExamContentOps',
+  ],
+  AdminAssessment: [
+    'AdminExamRegistry',
+    'AdminExamAttemptDetail',
+    'AssessmentAssignments',
+    'AssessmentAssignmentDetail',
+    'AssessmentResults',
+    'AssessmentResultDetail',
+  ],
+  AssessmentExams: ['AssessmentExamDetail'],
+  TeacherAssessment: [
+    'TeacherAssessmentReview',
+    'TeacherAssessmentReviewDetail',
+    'TeacherAssessmentResults',
+  ],
+  HomeworkList: ['HomeworkEditor', 'HomeworkAssignment', 'HomeworkResults'],
+  HomeworkViewer: ['HomeworkResults'],
+  StudentExams: ['StudentExamTake', 'StudentExamFeedback'],
+  MaterialsHub: ['Materials'],
+  TeacherStudents: ['StudentDetail'],
+  Students: ['StudentDetail'],
+  UserManagement: ['StudentDetail'],
 };
 
 export default function Layout({ children, currentPageName }) {
@@ -324,26 +366,10 @@ export default function Layout({ children, currentPageName }) {
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto overscroll-contain min-h-0">
           {navItems.map((item) => {
-            const assessmentWorkspacePages = [
-              'AdminAssessment',
-              'AdminExamRegistry',
-              'AdminExamAttemptDetail',
-              'AssessmentQuestions',
-              'AssessmentExams',
-              'AssessmentExamDetail',
-              'AssessmentAssignments',
-              'AssessmentAssignmentDetail',
-              'AssessmentResults',
-              'AssessmentResultDetail',
-              'HomeworkList',
-              'HomeworkEditor',
-              'HomeworkAssignment',
-              'HomeworkResults',
-            ];
+            const childPages = NAV_CHILD_PAGES[item.page] || [];
             const isActive =
-              currentPageName === item.page ||
-              (item.page === 'AdminAssessment' &&
-                assessmentWorkspacePages.includes(currentPageName));
+              currentPageName === item.page
+              || childPages.includes(currentPageName);
             return (
               <Link
                 key={item.page}

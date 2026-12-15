@@ -523,7 +523,7 @@ export default function HskAcademyTake() {
 
   return (
     <ExamFocusChrome
-      title={runtime?.session?.title || 'LONGHUA Экзамены'}
+      title={runtime?.session?.title || 'Подготовка к HSK'}
       sectionLabel={current?.sectionTitle}
       counterLabel={
         questions.length ? `№ ${index + 1} из ${questions.length}` : null
