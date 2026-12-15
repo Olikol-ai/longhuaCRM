@@ -19,7 +19,6 @@ import {
   ClipboardList,
   CreditCard,
   NotebookPen,
-  MessageSquare,
   Bell,
   Briefcase,
   Wallet,
@@ -35,27 +34,18 @@ import {
 } from "@/lib/auth-gate";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { buildUserAvatarUrl } from "@/api/http";
-import { connectChatSocket, subscribeToChatSocket } from "@/lib/chat-socket";
-import { subscribeChatUnreadTotal } from "@/lib/chat-unread-events";
-import {
-  applyUnreadSummaryFromSocket,
-  refreshChatUnread,
-  UNREAD_POLL_INTERVAL_MS,
-} from "@/lib/chat-unread-sync";
 import NotificationCenter from "@/components/pwa/NotificationCenter";
 import { fetchNotificationUnreadCount } from "@/lib/pwa/notificationsApi";
 import { bindNotificationNavigate } from "@/lib/pwa/pushClient";
 
 const adminNav = [
   { name: "Главная", icon: LayoutDashboard, page: "Dashboard" },
-  { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Расписание", icon: Calendar, page: "Schedule" },
   { name: "Баланс", icon: Wallet, page: "Balance" },
   { name: "Панель управления", icon: Layers, page: "AdminPanel" },
   { name: "Пользователи", icon: Users, page: "UserManagement" },
   { name: "Продажи B2B", icon: Briefcase, page: "B2bSales" },
   { name: "Группы", icon: Users, page: "Groups" },
-  { name: "Сертификаты", icon: Award, page: "Certificates" },
   { name: "Платежи", icon: CreditCard, page: "Payments" },
   { name: "Материалы", icon: BookOpen, page: "MaterialsHub" },
   { name: "Подготовка к HSK", icon: Award, page: "HskAcademy" },
@@ -76,7 +66,6 @@ const teacherExamNav = [
 const teacherNav = [
   { name: "Главная", icon: LayoutDashboard, page: "TeacherDashboard" },
   { name: "Мой путь", icon: Sparkles, page: "TeacherJourney" },
-  { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Моё расписание", icon: Calendar, page: "TeacherSchedule" },
   { name: "Группы", icon: Users, page: "Groups" },
   { name: "Ученики", icon: Users, page: "TeacherStudents" },
@@ -89,7 +78,6 @@ const teacherNav = [
 
 const tutorNav = [
   { name: "Главная", icon: LayoutDashboard, page: "TutorDashboard" },
-  { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Расписание", icon: Calendar, page: "TutorSchedule" },
   { name: "Ученики", icon: Users, page: "TutorStudents" },
   { name: "Мои вопросы", icon: BookOpen, page: "AssessmentQuestions" },
@@ -105,19 +93,16 @@ const tutorNav = [
 const studentNav = [
   { name: "Главная", icon: LayoutDashboard, page: "StudentDashboard" },
   { name: "Мой путь", icon: Sparkles, page: "StudentJourney" },
-  { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Мои уроки", icon: Calendar, page: "StudentLessons" },
   { name: "Мои материалы", icon: BookOpen, page: "StudentLessonMaterials" },
   { name: "Домашние задания", icon: NotebookPen, page: "HomeworkViewer" },
   { name: "Мои экзамены", icon: ClipboardList, page: "StudentExams" },
   { name: "Тренировки HSK", icon: Award, page: "HskAcademy" },
-  { name: "Мои сертификаты", icon: Award, page: "StudentCertificates" },
   { name: "Профиль", icon: UserCircle, page: "Profile" },
   { name: "Настройки", icon: Settings, page: "Settings" },
 ];
 
 const tutorStudentNav = [
-  { name: "Чаты", icon: MessageSquare, page: "Chats" },
   { name: "Домашние задания", icon: NotebookPen, page: "HomeworkViewer" },
   { name: "Профиль", icon: UserCircle, page: "Profile" },
   { name: "Настройки", icon: Settings, page: "Settings" },
@@ -179,7 +164,6 @@ const NAV_CHILD_PAGES = {
 
 export default function Layout({ children, currentPageName }) {
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
-  const [chatUnread, setChatUnread] = React.useState(0);
   const [notifUnread, setNotifUnread] = React.useState(0);
   const [notifOpen, setNotifOpen] = React.useState(false);
   const { theme, toggleTheme } = useTheme();
@@ -217,39 +201,6 @@ export default function Layout({ children, currentPageName }) {
       window.removeEventListener("keydown", onKey);
     };
   }, [sidebarOpen]);
-
-  React.useEffect(() => {
-    if (!isAuthenticated) return undefined;
-
-    // Badge sync is background-only — never gate page/material navigation on it.
-    void refreshChatUnread({ force: true });
-    connectChatSocket();
-
-    const interval = window.setInterval(() => {
-      void refreshChatUnread();
-    }, UNREAD_POLL_INTERVAL_MS);
-
-    // Throttled inside refreshChatUnread — window.open (materials) must not stampede HTTP.
-    const onFocus = () => {
-      void refreshChatUnread();
-    };
-    window.addEventListener('focus', onFocus);
-
-    const unsubLocal = subscribeChatUnreadTotal((total) => setChatUnread(total));
-    const unsubSocket = subscribeToChatSocket({
-      'chat.unread': (payload) => {
-        applyUnreadSummaryFromSocket(payload);
-      },
-      // Live unread arrives via chat.unread fan-out — do not HTTP-refresh on every message.
-    });
-
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener('focus', onFocus);
-      unsubLocal();
-      unsubSocket();
-    };
-  }, [isAuthenticated]);
 
   if (shouldBlockProtectedUI(auth)) {
     return <AuthLoadingScreen />;
@@ -385,11 +336,6 @@ export default function Layout({ children, currentPageName }) {
               >
                 <item.icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-primary-foreground" : ""}`} />
                 <span className="text-[13px] truncate">{item.name}</span>
-                {item.page === 'Chats' && chatUnread > 0 ? (
-                  <span className={`ml-auto flex min-w-4 h-4 items-center justify-center rounded-full px-1 text-[10px] font-bold ${isActive ? 'bg-primary-foreground text-primary' : 'bg-brand text-white'}`}>
-                    {chatUnread > 99 ? '99+' : chatUnread}
-                  </span>
-                ) : null}
                 {isActive && <ChevronRight className="h-4 w-4 ml-auto shrink-0 text-primary-foreground" />}
               </Link>
             );

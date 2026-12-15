@@ -322,7 +322,7 @@ export default function Profile() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-foreground">Профиль</h2>
-          <p className="text-sm text-muted-foreground">Ваши личные данные</p>
+          <p className="text-sm text-muted-foreground">Контакты и привязки аккаунта</p>
         </div>
         {!editing ? (
           <button
@@ -439,22 +439,25 @@ export default function Profile() {
 
         {connected ? (
           <div className="space-y-3">
-            <p className="text-sm font-medium text-emerald-700">✅ Подключён</p>
+            <p className="text-sm text-muted-foreground">
+              Подключён
+              {tgStatus?.username ? ` · @${String(tgStatus.username).replace(/^@/, '')}` : ''}
+            </p>
             <button type="button" onClick={handleTelegramUnlink} disabled={unlinking}
               className="flex items-center justify-center gap-2 px-4 py-2.5 bg-red-50 text-red-700 text-sm font-medium rounded-xl hover:bg-red-100 transition-colors disabled:opacity-50">
               {unlinking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Unlink className="w-4 h-4" />}
-              Отвязать Телеграм
+              Отвязать
             </button>
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-sm font-medium text-amber-700">
-              ⚠️ Не подключён{waitingLink ? ' — ожидаем привязку…' : ''}
+            <p className="text-sm text-muted-foreground">
+              {waitingLink ? 'Ожидаем подтверждение в Telegram…' : 'Не подключён — нужно для уведомлений.'}
             </p>
             <button type="button" onClick={handleTelegramLink} disabled={linking}
               className="flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-soft text-brand text-sm font-medium rounded-xl hover:bg-brand-muted transition-colors disabled:opacity-50">
               {linking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
-              Привязать Телеграм
+              Привязать Telegram
             </button>
           </div>
         )}
@@ -463,21 +466,17 @@ export default function Profile() {
       {user.role === "teacher" && (
         <div className="bg-card rounded-2xl border border-border p-5 space-y-3" data-testid="teacher-invite-profile-block">
           <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <Users className="w-4 h-4 text-brand" /> Ссылка для регистрации учеников
+            <Users className="w-4 h-4 text-brand" /> Приглашение учеников
           </h3>
           <div className="border-t border-border" />
           <p className="text-sm text-muted-foreground">
-            Отправьте ссылку ученику. После регистрации и подтверждения email он автоматически закрепится за вами.
+            Одна ссылка для регистрации. Ученик закрепится за вами после подтверждения email.
           </p>
           {inviteUrl ? (
             <p className="text-xs break-all text-brand bg-brand-soft dark:bg-brand-soft/40 rounded-lg px-3 py-2" data-testid="teacher-invite-profile-url">
               {inviteUrl}
             </p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Ссылка ещё не готова. Нажмите «Получить ссылку» или «Скопировать ссылку».
-            </p>
-          )}
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {!inviteUrl && (
               <button

@@ -155,10 +155,12 @@ export default function CertificateView() {
 
   const backPath =
     user?.role === 'student'
-      ? '/StudentCertificates'
+      ? '/StudentDashboard'
       : user?.role === 'admin'
-        ? '/Certificates'
-        : '/StudentDashboard';
+        ? '/Dashboard'
+        : user?.role === 'teacher'
+          ? '/TeacherDashboard'
+          : '/Profile';
 
   if (loading) {
     return (

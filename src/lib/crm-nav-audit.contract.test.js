@@ -60,6 +60,18 @@ describe('CRM navigation audit (admin / teacher / student)', () => {
     assert.doesNotMatch(teacherBlock, /Подготовка к HSK/);
   });
 
+  it('no role sidebar exposes chats or certificate menus', () => {
+    for (const block of [adminBlock, teacherBlock, studentBlock]) {
+      assert.doesNotMatch(block, /page:\s*"Chats"/);
+      assert.doesNotMatch(block, /Чаты/);
+      assert.doesNotMatch(block, /page:\s*"Certificates"/);
+      assert.doesNotMatch(block, /page:\s*"StudentCertificates"/);
+      assert.doesNotMatch(block, /Мои сертификаты/);
+      assert.doesNotMatch(block, /Сертификаты/);
+    }
+    assert.doesNotMatch(layout, /refreshChatUnread|connectChatSocket|chatUnread/);
+  });
+
   it('teacher sidebar pages are unique', () => {
     const pages = pagesInBlock(teacherBlock);
     assert.equal(pages.length, new Set(pages).size);

@@ -60,7 +60,7 @@ describe('PWA Stage 1 identity', () => {
     assert.equal(manifest.display, 'standalone');
     assert.ok(Array.isArray(manifest.display_override));
     assert.ok(manifest.icons.some((i) => i.purpose === 'maskable'));
-    assert.ok(manifest.shortcuts.some((s) => s.url.startsWith('/Chats')));
+    assert.equal(manifest.shortcuts.some((s) => s.url.startsWith('/Chats')), false);
     assert.ok(manifest.shortcuts.some((s) => s.url.startsWith('/Profile')));
     assert.ok(manifest.shortcuts.some((s) => s.url.startsWith('/Settings')));
     assert.equal(Object.prototype.hasOwnProperty.call(manifest, 'screenshots'), false);
