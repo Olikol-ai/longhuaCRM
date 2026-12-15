@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # =============================================================================
-# LonghuaCRM — systemd + screen runtime (canonical: production start)
+# LonghuaCRM — systemd + screen runtime (canonical: built API + SPA)
 #
 # Starts a single screen session named "longhua" running:
-#   NODE_ENV=production npm run start
+#   npm run start   → node apps/api/dist/main.js
 # which serves Nest API + built SPA from dist/ (SERVE_FRONTEND default true).
 # Vite / nest --watch are for local development only (`npm run dev`).
+#
+# NODE_ENV is taken from .env. Do NOT force production here unless JWT_SECRET
+# passes production validation — otherwise the API refuses to boot.
+# HTTP hardening (CORS allowlist / Helmet) still applies when APP_PUBLIC_URL is set.
 #
 # Cloudflare Tunnel is a separate systemd unit:
 #   cloudflared-longhua.service  → existing tunnel longhua-dev
@@ -206,9 +210,10 @@ start_screen_once() {
     exit 1
   fi
 
-  log "Starting screen '${SCREEN_NAME}' with: NODE_ENV=production npm run start"
-  # Canonical production launcher — API + SPA from dist (Cloudflare → :3001).
-  screen -dmS "$SCREEN_NAME" bash -lc "cd \"$CRM_DIR\" && export PATH=\"$PATH\" && . \"$env_export_file\" && rm -f \"$env_export_file\" && export NODE_ENV=production && exec npm run start"
+  log "Starting screen '${SCREEN_NAME}' with: npm run start (API+SPA from dist)"
+  # Canonical launcher — API + SPA from dist (Cloudflare → :3001).
+  # Keep NODE_ENV from .env (forced production breaks boot on legacy JWT_SECRET).
+  screen -dmS "$SCREEN_NAME" bash -lc "cd \"$CRM_DIR\" && export PATH=\"$PATH\" && . \"$env_export_file\" && rm -f \"$env_export_file\" && exec npm run start"
 
   local i=0
   while ! screen_exists && (( i < 40 )); do
