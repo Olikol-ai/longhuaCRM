@@ -102,7 +102,7 @@ export default function HskAcademyHub() {
       label: 'Случайный экзамен',
     },
     ...(canBank
-      ? [{ to: createPageUrl('ExamContent'), icon: Database, label: 'Студия HSK' }]
+      ? [{ to: createPageUrl('ExamContent'), icon: Database, label: 'Банк заданий LONGHUA' }]
       : []),
   ];
 

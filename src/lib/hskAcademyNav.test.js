@@ -14,7 +14,7 @@ describe('hskAcademyNav', () => {
     assert.deepEqual(parentOf('HskAcademyPractice'), { page: 'HskAcademy', label: 'Обзор' });
     assert.deepEqual(parentOf('ExamContentBank'), {
       page: 'ExamContent',
-      label: 'Студия HSK',
+      label: 'Банк заданий LONGHUA',
     });
     const params = { get: (k) => (k === 'from' ? 'practice' : null) };
     assert.deepEqual(parentOf('HskAcademyTake', params), {
@@ -34,10 +34,10 @@ describe('Academy nav UI contract', () => {
     const shell = read('components/hsk-academy/HskAcademyShell.jsx');
     const ecp = read('components/exam-content/ExamContentShell.jsx');
     assert.match(shell, /AcademyBackButton/);
-    assert.match(shell, /Банк вопросов HSK/);
+    assert.match(shell, /Банк заданий LONGHUA/);
     assert.match(shell, /ExamContentBank/);
     assert.match(ecp, /AcademyBackButton/);
-    assert.match(ecp, /Банк вопросов HSK/);
+    assert.match(ecp, /Банк заданий LONGHUA/);
   });
 
   it('Take exit respects from query', () => {

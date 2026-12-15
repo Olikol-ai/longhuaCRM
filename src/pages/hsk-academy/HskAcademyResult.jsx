@@ -164,7 +164,7 @@ export default function HskAcademyResult() {
 
       <div className="flex flex-col sm:flex-row flex-wrap gap-2">
         <Button asChild className="min-h-11 w-full sm:w-auto">
-          <Link to={createPageUrl('HskAcademy')}>В Academy</Link>
+          <Link to={createPageUrl('HskAcademy')}>В LONGHUA Экзамены</Link>
         </Button>
         <Button asChild variant="outline" className="min-h-11 w-full sm:w-auto">
           <Link to={createPageUrl('HskAcademyPractice')}>Повторить тренировку</Link>

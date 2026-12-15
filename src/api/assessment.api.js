@@ -149,6 +149,20 @@ export const assessment = {
     });
   },
 
+  parseExamTxt(text) {
+    return apiFetch('/assessment/exams/import-txt/parse', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+  },
+
+  commitExamTxt(body) {
+    return apiFetch('/assessment/exams/import-txt/commit', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
   updateExam(examId, body) {
     return apiFetch(`/assessment/exams/${examId}`, {
       method: 'PATCH',

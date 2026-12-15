@@ -28,8 +28,8 @@ export default function HskAcademyShell({ active, children, title, description }
         ...TABS,
         {
           id: 'bank',
-          label: 'Банк вопросов HSK',
-          shortLabel: 'Банк HSK',
+          label: 'Банк заданий LONGHUA',
+          shortLabel: 'Банк',
           page: 'ExamContentBank',
         },
       ]
@@ -42,7 +42,7 @@ export default function HskAcademyShell({ active, children, title, description }
       <div className="min-w-0 space-y-2">
         <AcademyBackButton page={backPage} />
         <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-          {title || 'HSK Academy'}
+          {title || 'LONGHUA Экзамены'}
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
           {description || 'Подготовка к HSK: тренировки, пробные экзамены и личный прогресс.'}
@@ -51,7 +51,7 @@ export default function HskAcademyShell({ active, children, title, description }
 
       <nav
         className="flex gap-1 sm:gap-2 overflow-x-auto border-b border-border pb-2 -mx-1 px-1"
-        aria-label="HSK Academy"
+        aria-label="LONGHUA Экзамены"
       >
         {tabs.map((tab) => {
           const isActive = active === tab.id;

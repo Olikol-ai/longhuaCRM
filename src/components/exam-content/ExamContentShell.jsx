@@ -5,7 +5,7 @@ import AcademyBackButton from '@/components/hsk-academy/AcademyBackButton';
 
 const NAV = [
   { id: 'hub', label: 'Обзор', page: 'ExamContent' },
-  { id: 'bank', label: 'Банк вопросов HSK', page: 'ExamContentBank' },
+  { id: 'bank', label: 'Банк заданий LONGHUA', page: 'ExamContentBank' },
   { id: 'media', label: 'Медиатека', page: 'ExamContentMedia' },
   { id: 'exams', label: 'Тесты', page: 'ExamContentExams' },
   { id: 'ops', label: 'Дополнительно', page: 'ExamContentOps' },
@@ -27,17 +27,17 @@ export default function ExamContentShell({ active, children, title, description 
       <div className="min-w-0 space-y-2">
         <AcademyBackButton page={backPage} />
         <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
-          {title || 'Студия HSK'}
+          {title || 'Банк заданий LONGHUA'}
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
           {description ||
-            'Задания и тесты только для HSK Academy. Не смешиваются с «Мои вопросы» и домашними заданиями.'}
+            'Задания и тесты LONGHUA. Не смешиваются с «Мои вопросы» и домашними заданиями.'}
         </p>
       </div>
 
       <nav
         className="flex gap-1 sm:gap-2 overflow-x-auto border-b border-border pb-2 -mx-1 px-1"
-        aria-label="Студия HSK"
+        aria-label="Банк заданий LONGHUA"
       >
         {NAV.map((item) => {
           const isActive = active === item.id;

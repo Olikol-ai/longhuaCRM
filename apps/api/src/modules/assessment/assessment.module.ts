@@ -21,9 +21,11 @@ import { AssessmentQuestionsController } from './controllers/assessment-question
 import { AssessmentResultsController } from './controllers/assessment-results.controller';
 import { AssessmentAdminController } from './controllers/assessment-admin.controller';
 import { AssessmentController } from './controllers/assessment.controller';
+import { AssessmentExamTxtImportController } from './controllers/assessment-exam-txt-import.controller';
 import { ASSESSMENT_ENTITIES } from './entities';
 import { ASSESSMENT_REPOSITORIES } from './repositories';
 import { ASSESSMENT_SERVICES } from './services';
+import { ExamTxtImportService } from './txt-import/exam-txt-import.service';
 
 /**
  * LongHua Assessment bounded context.
@@ -58,8 +60,13 @@ import { ASSESSMENT_SERVICES } from './services';
     AssessmentAttachmentsController,
     AssessmentResultsController,
     AssessmentAdminController,
+    AssessmentExamTxtImportController,
   ],
-  providers: [...ASSESSMENT_REPOSITORIES, ...ASSESSMENT_SERVICES],
+  providers: [
+    ...ASSESSMENT_REPOSITORIES,
+    ...ASSESSMENT_SERVICES,
+    ExamTxtImportService,
+  ],
   exports: [...ASSESSMENT_SERVICES, ...ASSESSMENT_REPOSITORIES, TypeOrmModule],
 })
 export class AssessmentModule {}

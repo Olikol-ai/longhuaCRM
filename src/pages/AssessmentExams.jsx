@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/api';
 import ExamCreateDialog from '@/components/assessment/ExamCreateDialog';
+import ExamTxtImportDialog from '@/components/assessment/ExamTxtImportDialog';
 import LifecycleBadge from '@/components/assessment/LifecycleBadge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,6 +46,7 @@ export default function AssessmentExams() {
     search: searchApplied,
   });
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
@@ -144,6 +146,14 @@ export default function AssessmentExams() {
           <Button variant="outline" size="sm" onClick={() => reload()}>
             <RefreshCw className="h-4 w-4 mr-2" />
             Обновить
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setImportOpen(true)}
+          >
+            <BookOpen className="h-4 w-4 mr-2" />
+            Импортировать из TXT
           </Button>
           <Button
             className="bg-primary hover:bg-primary/90"
@@ -320,6 +330,16 @@ export default function AssessmentExams() {
         onCreated={(created) => {
           toast({ title: 'Экзамен создан' });
           goDetail(created.id);
+        }}
+      />
+
+      <ExamTxtImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onCreated={(created) => {
+          reload();
+          const id = created?.examId || created?.exam_id;
+          if (id) goDetail(id);
         }}
       />
 

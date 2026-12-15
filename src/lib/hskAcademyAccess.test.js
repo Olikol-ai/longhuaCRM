@@ -65,7 +65,7 @@ describe('hskAcademyAccess (school Longhua only)', () => {
     );
     assert.doesNotMatch(tutorBlock, /HskAcademy/);
     assert.doesNotMatch(tutorBlock, /ExamContent/);
-    assert.doesNotMatch(tutorBlock, /HSK Academy/);
+    assert.doesNotMatch(tutorBlock, /LONGHUA Экзамены/);
 
     const tutorStudentBlock = layout.slice(
       layout.indexOf('const tutorStudentNav'),

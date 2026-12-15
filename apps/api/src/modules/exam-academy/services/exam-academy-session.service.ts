@@ -721,7 +721,7 @@ export class ExamAcademySessionService {
       return { studentId: null, teacherId };
     }
     throw new BadRequestException(
-      'Для прохождения HSK Academy нужен профиль ученика или преподавателя школы',
+      'Для прохождения экзаменов LONGHUA нужен профиль ученика или преподавателя школы',
     );
   }
 
