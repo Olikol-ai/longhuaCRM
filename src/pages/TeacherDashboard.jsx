@@ -1,24 +1,20 @@
-import React, { useState, useEffect, useMemo } from "react";
-import MaterialPickerDialog from "@/components/materials/MaterialPickerDialog";
+import React, { useEffect, useMemo, useState } from 'react';
+import MaterialPickerDialog from '@/components/materials/MaterialPickerDialog';
 import { api } from '@/api';
 import { useAuth } from '@/lib/AuthContext';
 import { formatWelcomeGreeting, getGreetingName } from '@/lib/display-name';
 import { resolveLessonStudentLabel } from '@/lib/studentLabels';
 import { inviteUrlFromResponse, inviteUrlFromRow, isActiveInvite } from '@/lib/invite-links';
-import { format } from "date-fns";
-import { ru } from "date-fns/locale";
-import { Calendar, CheckCircle2, XCircle, Clock, Loader2, DollarSign, Link2, Copy } from "lucide-react";
-import { Button } from "@/design-system";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import StatCard from "@/components/dashboard/StatCard";
-import { toast } from "@/components/ui/use-toast";
-import { formatBYN } from "@/lib/formatters";
-import { filterLessonsWithinNext48Hours } from "@/lib/teacherUpcomingLessons";
+import { format } from 'date-fns';
+import { ru } from 'date-fns/locale';
+import { Copy, Link2 } from 'lucide-react';
+import { Button, Badge, Card, PageLoading, ErrorState, PageShell } from '@/design-system';
+import { toast } from '@/components/ui/use-toast';
+import { filterLessonsWithinNext48Hours } from '@/lib/teacherUpcomingLessons';
 import {
   buildCompletedLessonsMonthStats,
   formatCompletedMonthComparison,
-} from "@/lib/completedLessonsMonthStats";
+} from '@/lib/completedLessonsMonthStats';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,9 +24,15 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import RecurrenceApplyScopeDialog from "@/components/schedule/RecurrenceApplyScopeDialog";
-import { lessonBelongsToSeries } from "@/lib/lessonSeriesScope";
+} from '@/components/ui/alert-dialog';
+import RecurrenceApplyScopeDialog from '@/components/schedule/RecurrenceApplyScopeDialog';
+import { lessonBelongsToSeries } from '@/lib/lessonSeriesScope';
+import TeacherHomeHero from '@/components/teacher-home/TeacherHomeHero';
+import TeacherHomeStats from '@/components/teacher-home/TeacherHomeStats';
+import TeacherUpcomingWidget from '@/components/teacher-home/TeacherUpcomingWidget';
+import TeacherPayoutsWidget from '@/components/teacher-home/TeacherPayoutsWidget';
+import TeacherJourneyWidget from '@/components/teacher-home/TeacherJourneyWidget';
+import TeacherQuickLinks from '@/components/teacher-home/TeacherQuickLinks';
 
 export default function TeacherDashboard() {
   const { user } = useAuth();
@@ -47,17 +49,36 @@ export default function TeacherDashboard() {
   const [actionBusy, setActionBusy] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [cancelScopeOpen, setCancelScopeOpen] = useState(false);
-  const [cancelScope, setCancelScope] = useState("this");
+  const [cancelScope, setCancelScope] = useState('this');
   const [pendingCancelLesson, setPendingCancelLesson] = useState(null);
   const [completedMonthStats, setCompletedMonthStats] = useState(
     () => buildCompletedLessonsMonthStats(0, 0),
   );
   const [opsCounts, setOpsCounts] = useState({ today: 0, upcoming: 0 });
+  const [upcomingOpen, setUpcomingOpen] = useState(false);
+  const [payoutsOpen, setPayoutsOpen] = useState(false);
+  const [invitePanelOpen, setInvitePanelOpen] = useState(false);
+  const [journeyLoading, setJourneyLoading] = useState(true);
+  const [journeyError, setJourneyError] = useState('');
+  const [journeyData, setJourneyData] = useState(null);
 
   const activeInvites = useMemo(
     () => invites.filter(isActiveInvite),
     [invites],
   );
+
+  const loadJourney = async () => {
+    setJourneyLoading(true);
+    setJourneyError('');
+    try {
+      const me = await api.journey.me();
+      setJourneyData(me);
+    } catch (err) {
+      setJourneyError(err?.message || 'Не удалось загрузить Journey');
+    } finally {
+      setJourneyLoading(false);
+    }
+  };
 
   const loadData = async () => {
     if (!user) return;
@@ -66,7 +87,7 @@ export default function TeacherDashboard() {
       const [allTeachers, allLessons, allStudents, myPeriods, myInvites, monthStats] =
         await Promise.all([
           api.teachers.list(),
-          api.lessons.list("-date", 200),
+          api.lessons.list('-date', 200),
           api.students.list(),
           api.teacherPayments.myPeriods().catch(() => []),
           api.teacherInvites.list().catch(() => []),
@@ -113,34 +134,38 @@ export default function TeacherDashboard() {
         setOpsCounts({ today: 0, upcoming: 0 });
       }
     } catch (err) {
-      setLoadError(err?.message || "Не удалось загрузить данные");
+      setLoadError(err?.message || 'Не удалось загрузить данные');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (user) loadData();
+    if (user) {
+      loadData();
+      loadJourney();
+    }
   }, [user]);
 
   /** Idempotent: server returns the single active link (creates only if missing). */
   const handleEnsureInvite = async () => {
     setInviteBusy(true);
+    setInvitePanelOpen(true);
     try {
       const ensured = await api.teacherInvites.create();
       const url = inviteUrlFromResponse(ensured);
       setLatestInviteUrl(url);
       if (ensured?.created) {
-        toast({ title: "Ссылка приглашения создана" });
+        toast({ title: 'Ссылка приглашения создана' });
       } else {
-        toast({ title: "Ссылка уже существует" });
+        toast({ title: 'Ссылка уже существует' });
       }
       await loadData();
     } catch (err) {
       toast({
-        title: "Не удалось получить ссылку",
+        title: 'Не удалось получить ссылку',
         description: err?.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     } finally {
       setInviteBusy(false);
@@ -158,9 +183,9 @@ export default function TeacherDashboard() {
         await loadData();
       } catch (err) {
         toast({
-          title: "Не удалось получить ссылку",
+          title: 'Не удалось получить ссылку',
           description: err?.message,
-          variant: "destructive",
+          variant: 'destructive',
         });
         return;
       } finally {
@@ -170,15 +195,14 @@ export default function TeacherDashboard() {
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      toast({ title: "Ссылка скопирована" });
+      toast({ title: 'Ссылка скопирована' });
     } catch {
-      toast({ title: "Скопируйте ссылку вручную", description: url });
+      toast({ title: 'Скопируйте ссылку вручную', description: url });
     }
   };
 
   const handleRevokeInvite = async (id) => {
     try {
-      // Optimistic UI: hide immediately, then sync with server.
       setInvites((prev) =>
         prev.map((row) =>
           row.id === id ? { ...row, revoked_at: new Date().toISOString() } : row,
@@ -186,14 +210,14 @@ export default function TeacherDashboard() {
       );
       setLatestInviteUrl('');
       await api.teacherInvites.revoke(id);
-      toast({ title: "Ссылка отозвана" });
+      toast({ title: 'Ссылка отозвана' });
       await loadData();
     } catch (err) {
       await loadData();
       toast({
-        title: "Не удалось отозвать ссылку",
+        title: 'Не удалось отозвать ссылку',
         description: err?.message,
-        variant: "destructive",
+        variant: 'destructive',
       });
     }
   };
@@ -201,39 +225,40 @@ export default function TeacherDashboard() {
   const handleMarkComplete = async (lesson, materialIds = []) => {
     setActionBusy(true);
     try {
-      await api.lessons.update(lesson.id, { status: "completed", material_ids: materialIds });
+      await api.lessons.update(lesson.id, { status: 'completed', material_ids: materialIds });
       setConfirmAction(null);
       await loadData();
+      await loadJourney();
     } catch (err) {
       toast({
-        title: "Не удалось завершить урок",
-        description: err?.message || "Попробуйте ещё раз",
-        variant: "destructive",
+        title: 'Не удалось завершить урок',
+        description: err?.message || 'Попробуйте ещё раз',
+        variant: 'destructive',
       });
     } finally {
       setActionBusy(false);
     }
   };
 
-  const handleMarkCancelled = async (lesson, applyScope = "this") => {
+  const handleMarkCancelled = async (lesson, applyScope = 'this') => {
     setActionBusy(true);
     try {
-      const payload = { status: "cancelled" };
-      if (applyScope && applyScope !== "this") {
+      const payload = { status: 'cancelled' };
+      if (applyScope && applyScope !== 'this') {
         payload.apply_scope = applyScope;
       }
       await api.lessons.update(lesson.id, payload);
       setConfirmAction(null);
-      const series = applyScope === "all" || applyScope === "series";
+      const series = applyScope === 'all' || applyScope === 'series';
       toast({
-        title: series ? "Занятия серии отменены" : "Урок отменён",
+        title: series ? 'Занятия серии отменены' : 'Урок отменён',
       });
       await loadData();
     } catch (err) {
       toast({
-        title: "Не удалось отменить урок",
-        description: err?.message || "Попробуйте ещё раз",
-        variant: "destructive",
+        title: 'Не удалось отменить урок',
+        description: err?.message || 'Попробуйте ещё раз',
+        variant: 'destructive',
       });
     } finally {
       setActionBusy(false);
@@ -244,216 +269,161 @@ export default function TeacherDashboard() {
     setConfirmAction(null);
     if (lessonBelongsToSeries(lesson)) {
       setPendingCancelLesson(lesson);
-      setCancelScope("this");
+      setCancelScope('this');
       setCancelScopeOpen(true);
       return;
     }
-    void handleMarkCancelled(lesson, "this");
+    void handleMarkCancelled(lesson, 'this');
   };
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-6 w-6 animate-spin text-brand" />
-      </div>
+      <PageShell maxWidth="lg">
+        <PageLoading label="Загрузка кабинета" />
+      </PageShell>
     );
   }
 
   if (loadError) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 text-center py-20 space-y-3">
-        <p className="text-muted-foreground">{loadError}</p>
-        <Button variant="outline" onClick={() => { setLoading(true); loadData(); }}>
-          Повторить
-        </Button>
-      </div>
+      <PageShell maxWidth="lg">
+        <ErrorState
+          title="Не удалось загрузить кабинет"
+          description={loadError}
+          onRetry={() => {
+            setLoading(true);
+            loadData();
+          }}
+        />
+      </PageShell>
     );
   }
 
   if (!teacher) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 text-center py-20">
-        <p className="text-muted-foreground">Профиль преподавателя не найден для вашего аккаунта.</p>
-        <p className="text-xs text-muted-foreground mt-2">Обратитесь к администратору.</p>
-      </div>
+      <PageShell maxWidth="lg">
+        <Card className="p-8 text-center space-y-2">
+          <p className="text-muted-foreground">Профиль преподавателя не найден для вашего аккаунта.</p>
+          <p className="text-xs text-muted-foreground">Обратитесь к администратору.</p>
+        </Card>
+      </PageShell>
     );
   }
 
-  const todayStr = format(new Date(), "yyyy-MM-dd");
-  const todayLessons = lessons.filter((l) => l.date === todayStr && l.status !== "cancelled");
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const todayLessons = lessons.filter((l) => l.date === todayStr && l.status !== 'cancelled');
   const upcomingLessons = filterLessonsWithinNext48Hours(lessons);
   const completedMonth = formatCompletedMonthComparison(completedMonthStats);
   const todayCount = opsCounts.today || todayLessons.length;
   const upcomingCount = opsCounts.upcoming || upcomingLessons.length;
+  const greetingProfile = getGreetingName(teacher)
+    ? teacher
+    : getGreetingName(user)
+      ? user
+      : null;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
-      <div className="mb-8 flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">
-            {formatWelcomeGreeting(
-              getGreetingName(teacher) ? teacher : getGreetingName(user) ? user : null,
-            )}
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">{format(new Date(), "EEEE, d MMMM yyyy", { locale: ru })}</p>
-        </div>
-      </div>
+    <PageShell maxWidth="lg">
+      <TeacherHomeHero
+        greeting={formatWelcomeGreeting(greetingProfile)}
+        subtitle="Сегодняшний день, выплаты и карьерный путь LONGHUA — под рукой."
+        onInvite={handleEnsureInvite}
+        inviteBusy={inviteBusy}
+      />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <StatCard title="Уроков сегодня" value={todayCount} icon={Calendar} color="brand" />
-        <StatCard title="Предстоящие" value={upcomingCount} icon={Clock} color="muted" />
-        <StatCard
-          title={completedMonth.label}
-          value={completedMonth.value}
-          icon={CheckCircle2}
-          color="emerald"
-          previousLine={completedMonth.previousLine}
-          trendLine={completedMonth.trendLine}
-          trendTone={completedMonth.trendTone}
+      <TeacherHomeStats
+        todayCount={todayCount}
+        upcomingCount={upcomingCount}
+        completedMonth={completedMonth}
+        journeyTitle={journeyData?.currentTitle?.title || null}
+      />
+
+      {(invitePanelOpen || latestInviteUrl || activeInvites.length > 0) && (
+        <Card className="p-4 sm:p-5 space-y-3 shadow-sm border-border/80">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <Link2 className="h-4 w-4 text-brand" aria-hidden />
+                Приглашение учеников
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Одна постоянная ссылка. После регистрации и подтверждения email ученик закрепится за вами.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              intent="outline"
+              onClick={handleCopyInvite}
+              disabled={inviteBusy}
+              className="gap-2"
+              data-testid="teacher-invite-copy"
+            >
+              <Copy className="h-4 w-4" />
+              Скопировать ссылку
+            </Button>
+          </div>
+          {latestInviteUrl && (
+            <p className="text-xs break-all text-brand" data-testid="teacher-invite-url">
+              {latestInviteUrl}
+            </p>
+          )}
+          {activeInvites.length > 0 && (
+            <div className="space-y-2 pt-2 border-t border-border">
+              {activeInvites.slice(0, 5).map((row) => (
+                <div key={row.id} className="flex items-center justify-between gap-2 text-sm">
+                  <div className="min-w-0">
+                    <Badge variant="default">Активна</Badge>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      до {format(new Date(row.expires_at || row.expiresAt), 'dd.MM.yyyy')} · реферальных учеников:{' '}
+                      {row.active_students_count ?? row.activeStudentsCount ?? row.use_count ?? 0}
+                    </span>
+                  </div>
+                  <Button type="button" intent="ghost" size="sm" onClick={() => handleRevokeInvite(row.id)}>
+                    Отозвать
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <TeacherUpcomingWidget
+          open={upcomingOpen}
+          onOpenChange={setUpcomingOpen}
+          lessons={upcomingLessons}
+          students={students}
+          upcomingCount={upcomingCount}
+          actionBusy={actionBusy}
+          onComplete={(lesson) => {
+            setConfirmAction({ type: 'complete', lesson });
+            setShowMaterialPicker(true);
+          }}
+          onCancel={(lesson) => setConfirmAction({ type: 'cancel', lesson })}
+        />
+        <TeacherPayoutsWidget
+          open={payoutsOpen}
+          onOpenChange={setPayoutsOpen}
+          periods={paymentPeriods}
         />
       </div>
 
-      <h2 className="text-lg font-semibold text-foreground mb-4">Приглашение учеников</h2>
-      <Card className="p-4 mb-8 space-y-3">
-        <p className="text-sm text-muted-foreground">
-          Одна постоянная ссылка для учеников. После регистрации и подтверждения email ученик автоматически закрепится за вами.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {!latestInviteUrl && (
-            <Button
-              onClick={handleEnsureInvite}
-              disabled={inviteBusy}
-              className="bg-primary hover:bg-primary/90 gap-2"
-              data-testid="teacher-invite-create"
-            >
-              {inviteBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
-              Получить ссылку
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleCopyInvite}
-            disabled={inviteBusy}
-            className="gap-2"
-            data-testid="teacher-invite-copy"
-          >
-            <Copy className="h-4 w-4" />
-            Скопировать ссылку
-          </Button>
-        </div>
-        {latestInviteUrl && (
-          <p className="text-xs break-all text-brand dark:text-brand" data-testid="teacher-invite-url">
-            {latestInviteUrl}
-          </p>
-        )}
-        {activeInvites.length > 0 && (
-          <div className="space-y-2 pt-2 border-t border-border">
-            {activeInvites.slice(0, 5).map((row) => (
-              <div key={row.id} className="flex items-center justify-between gap-2 text-sm">
-                <div>
-                  <Badge variant="default">Активна</Badge>
-                  <span className="ml-2 text-xs text-muted-foreground">
-                    до {format(new Date(row.expires_at), "dd.MM.yyyy")} · реферальных учеников: {row.active_students_count ?? row.activeStudentsCount ?? row.use_count ?? 0}
-                  </span>
-                </div>
-                <Button type="button" variant="ghost" size="sm" onClick={() => handleRevokeInvite(row.id)}>
-                  Отозвать
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+      <TeacherJourneyWidget
+        loading={journeyLoading}
+        error={journeyError}
+        data={journeyData}
+        onRetry={loadJourney}
+      />
 
-      <h2 className="text-lg font-semibold text-foreground mb-4">Мои выплаты</h2>
-      {paymentPeriods.length === 0 ? (
-        <Card className="p-6 text-center border-dashed mb-8">
-          <DollarSign className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground">Начислений пока нет</p>
-        </Card>
-      ) : (
-        <div className="space-y-2 mb-8">
-          {paymentPeriods.map((period) => {
-            const payoutDate = period.payoutDate || period.payout_date;
-            let payoutHint = null;
-            if (payoutDate) {
-              try {
-                payoutHint = format(new Date(`${payoutDate}T00:00:00`), "d MMMM yyyy", {
-                  locale: ru,
-                });
-              } catch {
-                payoutHint = payoutDate;
-              }
-            }
-            return (
-              <Card key={period.key || period.month} className="p-4">
-                <p className="text-sm font-medium text-foreground">
-                  {period.label}
-                </p>
-                {payoutHint ? (
-                  <p className="text-xs text-muted-foreground mt-1">
-                    К выплате {payoutHint}
-                  </p>
-                ) : null}
-                <p className="text-xs text-muted-foreground mt-2">Начислено:</p>
-                <p className="font-semibold text-foreground flex items-center gap-2 mt-1">
-                  <span className="tabular-nums whitespace-nowrap">{formatBYN(period.amount)}</span>
-                </p>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-foreground">Быстрые переходы</h2>
+        <TeacherQuickLinks />
+      </section>
 
-      <h2 className="text-lg font-semibold text-foreground mb-4">Предстоящие уроки</h2>
-      {upcomingLessons.length === 0 ? (
-        <Card className="p-8 text-center border-dashed">
-          <Calendar className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground">В ближайшие два дня занятий нет.</p>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {upcomingLessons.map((lesson) => (
-            <Card key={lesson.id} className="p-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-4">
-                           <div className="text-center min-w-[60px]">
-                             <p className="text-xs text-muted-foreground">{format(new Date(lesson.date), "d MMM", { locale: ru })}</p>
-                             <p className="text-lg font-bold text-foreground">{lesson.start_time}</p>
-                             <p className="text-[11px] text-muted-foreground">{lesson.duration || 60} min</p>
-                           </div>
-                           <div>
-                             <p className="font-medium text-foreground">{resolveLessonStudentLabel(lesson, students)}</p>
-                    {lesson.notes && <p className="text-xs text-muted-foreground mt-1">{lesson.notes}</p>}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setConfirmAction({ type: "cancel", lesson })}
-                    className="text-red-600 border-red-200 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/50"
-                  >
-                    <XCircle className="h-4 w-4 mr-1" />
-                    Отменить
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => { setConfirmAction({ type: "complete", lesson }); setShowMaterialPicker(true); }}
-                    className="bg-emerald-600 hover:bg-emerald-700"
-                  >
-                    <CheckCircle2 className="h-4 w-4 mr-1" />
-                    Завершить
-                  </Button>
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {showMaterialPicker && confirmAction?.type === "complete" && (
+      {showMaterialPicker && confirmAction?.type === 'complete' && (
         <MaterialPickerDialog
           lessonInfo={`${resolveLessonStudentLabel(confirmAction.lesson, students)} · ${confirmAction.lesson.date} ${confirmAction.lesson.start_time}`}
           onConfirm={(materialIds) => {
@@ -466,7 +436,10 @@ export default function TeacherDashboard() {
             setShowMaterialPicker(false);
             setConfirmAction(null);
           }}
-          onCancel={() => { setShowMaterialPicker(false); setConfirmAction(null); }}
+          onCancel={() => {
+            setShowMaterialPicker(false);
+            setConfirmAction(null);
+          }}
         />
       )}
 
@@ -474,12 +447,12 @@ export default function TeacherDashboard() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirmAction?.type === "complete" ? "Отметить урок как завершённый?" : "Отменить урок?"}
+              {confirmAction?.type === 'complete' ? 'Отметить урок как завершённый?' : 'Отменить урок?'}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmAction?.type === "complete"
-                ? "Урок будет отмечен как завершённый, а баланс ученика уменьшится на 1."
-                : "Урок будет отменён. Баланс ученика не изменится."}
+              {confirmAction?.type === 'complete'
+                ? 'Урок будет отмечен как завершённый, а баланс ученика уменьшится на 1.'
+                : 'Урок будет отменён. Баланс ученика не изменится.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -487,13 +460,13 @@ export default function TeacherDashboard() {
             <AlertDialogAction
               disabled={actionBusy}
               onClick={() =>
-                confirmAction?.type === "complete"
+                confirmAction?.type === 'complete'
                   ? handleMarkComplete(confirmAction.lesson)
                   : beginCancel(confirmAction.lesson)
               }
-              className={confirmAction?.type === "complete" ? "bg-emerald-600" : "bg-red-600"}
+              className={confirmAction?.type === 'complete' ? 'bg-emerald-600' : 'bg-red-600'}
             >
-              {actionBusy ? "Сохранение…" : "Подтвердить"}
+              {actionBusy ? 'Сохранение…' : 'Подтвердить'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -518,6 +491,6 @@ export default function TeacherDashboard() {
           void handleMarkCancelled(lesson, cancelScope);
         }}
       />
-    </div>
+    </PageShell>
   );
 }

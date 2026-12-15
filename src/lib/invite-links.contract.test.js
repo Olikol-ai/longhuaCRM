@@ -35,9 +35,15 @@ describe('invite links public URL contract', () => {
     assert.doesNotMatch(profile, /sessionStorage\.setItem\(inviteStorageKey/);
 
     const dashboard = readFileSync(join(__dirname, '../pages/TeacherDashboard.jsx'), 'utf8');
+    const hero = readFileSync(
+      join(__dirname, '../components/teacher-home/TeacherHomeHero.jsx'),
+      'utf8',
+    );
     assert.match(dashboard, /handleEnsureInvite|teacherInvites\.create/);
     assert.match(dashboard, /setInvites\(inviteRows\)/);
     assert.match(dashboard, /Скопировать ссылку/);
+    assert.match(hero, /Пригласить ученика/);
+    assert.match(hero, /teacher-invite-create/);
 
     const tutor = readFileSync(join(__dirname, '../pages/TutorReferralLinks.jsx'), 'utf8');
     assert.match(tutor, /tutorInviteLinks\.create/);
