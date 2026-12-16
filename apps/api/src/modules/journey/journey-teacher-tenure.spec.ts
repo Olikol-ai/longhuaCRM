@@ -17,8 +17,10 @@ describe('Journey teacher tenure from user registration', () => {
 
   it('catalog tenure descriptions reference registration, not hire_date', () => {
     const catalog = readFileSync(join(__dirname, 'journey-catalog.ts'), 'utf8');
-    expect(catalog).toContain('даты регистрации на платформе');
+    expect(catalog).toContain('Один год с момента регистрации в LONGHUA');
+    expect(catalog).toContain('Два года вместе с LONGHUA');
     expect(catalog).not.toMatch(/hire_date/);
+    expect(catalog).not.toMatch(/только completed/i);
   });
 
   it('backfill resolves tenure awardedAt from registration', () => {

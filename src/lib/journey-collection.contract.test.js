@@ -142,4 +142,16 @@ describe('LONGHUA Journey achievement collection UI', () => {
     assert.doesNotMatch(catalog, /Армия маленьких китайцев/);
     assert.doesNotMatch(catalog, /малыш|детск|ДЕТИ,\s*ТИХО/i);
   });
+
+  it('Journey catalog has no hire_date or technical field names in copy', () => {
+    const catalog = readFileSync(
+      join(root, 'apps/api/src/modules/journey/journey-catalog.ts'),
+      'utf8',
+    );
+    assert.match(catalog, /Один год с момента регистрации в LONGHUA/);
+    assert.match(catalog, /Два года вместе с LONGHUA/);
+    assert.doesNotMatch(catalog, /hire_date/);
+    assert.doesNotMatch(catalog, /только completed/i);
+    assert.doesNotMatch(catalog, /description: '[^']*BYN/);
+  });
 });

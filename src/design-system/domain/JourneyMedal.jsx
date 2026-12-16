@@ -118,8 +118,8 @@ export function JourneyMedal({
       <div
         className={cn(
           'relative h-full w-full rounded-full overflow-hidden',
-          'ring-1 ring-inset ring-black/30',
-          'bg-[hsl(30_14%_10%)]',
+          'ring-1 ring-inset ring-black/25',
+          earned ? 'bg-[hsl(30_14%_12%)]' : 'bg-[hsl(32_12%_22%)]',
           rarityStyle?.etch,
         )}
       >
@@ -134,7 +134,8 @@ export function JourneyMedal({
           height={96}
           className={cn(
             'h-full w-full object-cover object-center select-none',
-            !earned && 'grayscale contrast-90 brightness-[0.72] opacity-65',
+            // Locked: muted but still readable — not a solid black disc.
+            !earned && 'grayscale-[0.55] contrast-95 brightness-[0.92] opacity-80',
           )}
           onError={onError}
           draggable={false}

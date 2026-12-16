@@ -139,7 +139,7 @@ export class JourneyService {
       case 'student_rebuy':
         return 'учеников';
       case 'payout_byn':
-        return 'BYN';
+        return 'бел. руб.';
       case 'student_tenure_months':
       case 'teacher_tenure_months':
         return 'мес.';
