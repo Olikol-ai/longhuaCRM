@@ -233,6 +233,14 @@ export class JourneyBackfillService {
       params.report.byMetricKind[metricKind] =
         (params.report.byMetricKind[metricKind] || 0) + granted.length;
 
+      // Correct "awarded now" timestamps from earlier failed parses — only move earlier.
+      await this.awards.correctAwardedAtIfEarlier({
+        subjectType: params.subjectType,
+        subjectId: params.subjectId,
+        periodKey,
+        awardedAtByCode,
+      });
+
       if (granted.length) {
         await this.notify.enqueueAwards(granted.map((g) => g.id));
       }
@@ -280,6 +288,36 @@ export class JourneyBackfillService {
     return null;
   }
 
+  private parseLessonDateTime(
+    date: string | Date | null | undefined,
+    startTime?: string | Date | null,
+  ): Date | null {
+    let day = '';
+    if (date instanceof Date && !Number.isNaN(date.getTime())) {
+      // DATE columns come back as Date at midnight UTC — use UTC Y-M-D.
+      day = date.toISOString().slice(0, 10);
+    } else {
+      const raw = String(date || '').trim();
+      const iso = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+      day = iso ? iso[1] : '';
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+
+    let rawTime = '12:00:00';
+    if (startTime instanceof Date && !Number.isNaN(startTime.getTime())) {
+      rawTime = startTime.toISOString().slice(11, 19);
+    } else if (startTime != null) {
+      rawTime = String(startTime).trim() || '12:00:00';
+    }
+    const match = rawTime.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    const hh = match ? String(Math.min(23, Number(match[1]))).padStart(2, '0') : '12';
+    const mm = match ? match[2] : '00';
+    const ss = match?.[3] || '00';
+    const d = new Date(`${day}T${hh}:${mm}:${ss}`);
+    if (Number.isNaN(d.getTime())) return null;
+    return d;
+  }
+
   private async nthTeacherCompletedAt(
     teacherId: string,
     n: number,
@@ -287,7 +325,8 @@ export class JourneyBackfillService {
     if (n < 1) return null;
     const rows = await this.lessonRepo
       .createQueryBuilder('l')
-      .select(['l.date AS date', 'l.start_time AS start_time'])
+      .select('l.date', 'date')
+      .addSelect('l.start_time', 'start_time')
       .where('l.teacher_id = :teacherId', { teacherId })
       .andWhere(`l.status = 'completed'`)
       .orderBy('l.date', 'ASC')
@@ -296,11 +335,7 @@ export class JourneyBackfillService {
       .limit(1)
       .getRawMany<{ date: string; start_time: string }>();
     const row = rows[0];
-    if (!row?.date) return null;
-    const time = String(row.start_time || '12:00').slice(0, 8);
-    const iso = `${row.date}T${time.length === 5 ? `${time}:00` : time}`;
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? new Date(`${row.date}T12:00:00`) : d;
+    return this.parseLessonDateTime(row?.date, row?.start_time);
   }
 
   private async nthStudentVisitAt(
@@ -322,11 +357,7 @@ export class JourneyBackfillService {
       [studentId, n - 1],
     );
     const row = raw?.[0] as { date?: string; start_time?: string } | undefined;
-    if (!row?.date) return null;
-    const time = String(row.start_time || '12:00').slice(0, 8);
-    const iso = `${row.date}T${time.length === 5 ? `${time}:00` : time}`;
-    const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? new Date(`${row.date}T12:00:00`) : d;
+    return this.parseLessonDateTime(row?.date, row?.start_time);
   }
 
   private async nthStudentPackagePaidAt(

@@ -181,6 +181,26 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
     expect(earnedRows.some((row) => row.code === 'teacher_panda_novice')).toBe(
       true,
     );
+    const pandaProgress = (
+      me.body.achievements as Array<{
+        code: string;
+        status: string;
+        progress?: { percent?: number; current?: number; target?: number };
+      }>
+    ).find((row) => row.code === 'teacher_panda_novice');
+    expect(pandaProgress?.status).toBe('earned');
+    expect(pandaProgress?.progress?.percent).toBe(100);
+    expect(pandaProgress?.progress?.current).toBeGreaterThanOrEqual(10);
+    expect(pandaProgress?.progress?.target).toBe(10);
+    const lockedWithFullProgress = (
+      me.body.achievements as Array<{
+        status: string;
+        progress?: { percent?: number };
+      }>
+    ).filter(
+      (row) => row.status === 'locked' && row.progress?.percent === 100,
+    );
+    expect(lockedWithFullProgress.length).toBe(0);
     expect(lockedRows.length).toBeGreaterThanOrEqual(6);
     expect(Array.isArray(me.body.categories)).toBe(true);
     expect(me.body.categories.some((c: { id: string }) => c.id === 'teachers')).toBe(
@@ -557,9 +577,18 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
     expect(Array.isArray(adminView.body.achievements)).toBe(true);
   });
 
-  it('admin overview and backfill exclude inactive teachers and archived students', async () => {
+  it('overview hides inactive teachers; backfill still awards their history', async () => {
     const active = await createTeacher('ActiveVis');
     const inactive = await createTeacher('InactiveVis');
+    const inactiveStudent = await createStudent('InactiveHist', inactive.teacherId);
+
+    const inactiveLesson = await createLesson({
+      teacherId: inactive.teacherId,
+      studentId: inactiveStudent,
+      date: dayInCurrentMonth(11),
+      startTime: '14:00',
+    });
+    await completeLesson(inactiveLesson);
 
     await api(app)
       .patch(`/api/teachers/${inactive.teacherId}`)
@@ -613,10 +642,15 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       .set(authHeader(adminToken))
       .expect(200);
 
-    // Existing history untouched; inactive teacher not re-listed in overview.
-    expect((afterAwards.body.awards as unknown[]).length).toBe(
+    // Inactive teachers are still historically awarded (overview stays filtered).
+    expect((afterAwards.body.awards as unknown[]).length).toBeGreaterThanOrEqual(
       (beforeAwards.body.awards as unknown[]).length,
     );
+    expect(
+      (afterAwards.body.awards as Array<{ title_code: string }>).some(
+        (a) => a.title_code === 'teacher_lessons_1',
+      ),
+    ).toBe(true);
 
     const overview2 = await api(app)
       .get('/api/journey/admin/overview')

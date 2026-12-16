@@ -152,6 +152,52 @@ export class JourneyAwardsService {
   }
 
   /**
+   * Safe additive correction: if an award already exists but awardedAt is later
+   * than a reliably computed historical crossing date, move awardedAt earlier.
+   * Never deletes rows; never invents later dates.
+   */
+  async correctAwardedAtIfEarlier(params: {
+    subjectType: JourneySubjectType;
+    subjectId: string;
+    periodKey: string;
+    awardedAtByCode: Record<string, Date | null | undefined>;
+  }): Promise<number> {
+    const codes = Object.keys(params.awardedAtByCode).filter((code) => {
+      const d = params.awardedAtByCode[code];
+      return d instanceof Date && !Number.isNaN(d.getTime());
+    });
+    if (codes.length === 0) return 0;
+
+    const existing = await this.awardRepo.find({
+      where: {
+        subjectType: params.subjectType,
+        subjectId: params.subjectId,
+        periodKey: params.periodKey,
+        titleCode: In(codes),
+      },
+    });
+
+    let corrected = 0;
+    for (const row of existing) {
+      const historical = params.awardedAtByCode[row.titleCode];
+      if (!(historical instanceof Date) || Number.isNaN(historical.getTime())) {
+        continue;
+      }
+      const current = row.awardedAt ? new Date(row.awardedAt) : null;
+      if (current && !Number.isNaN(current.getTime()) && current.getTime() <= historical.getTime()) {
+        continue;
+      }
+      row.awardedAt = historical;
+      if (row.notifiedAt) {
+        row.notifiedAt = historical;
+      }
+      await this.awardRepo.save(row);
+      corrected += 1;
+    }
+    return corrected;
+  }
+
+  /**
    * Grant active titles for one metric_kind with threshold <= metricValue.
    * Idempotent via unique (subject, title, period).
    */
@@ -207,12 +253,16 @@ export class JourneyAwardsService {
         continue;
       }
       const historical = params.awardedAtByCode?.[title.code];
-      const awardedAt =
-        historical instanceof Date
-          ? historical
-          : params.awardedAtDefault instanceof Date
-            ? params.awardedAtDefault
-            : new Date();
+      const historicalOk =
+        historical instanceof Date && !Number.isNaN(historical.getTime());
+      const defaultOk =
+        params.awardedAtDefault instanceof Date &&
+        !Number.isNaN(params.awardedAtDefault.getTime());
+      const awardedAt = historicalOk
+        ? historical
+        : defaultOk
+          ? params.awardedAtDefault!
+          : new Date();
       try {
         const row = await this.awardRepo.save(
           this.awardRepo.create({
