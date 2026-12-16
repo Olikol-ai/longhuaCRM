@@ -848,12 +848,17 @@ export default function AdminJourney() {
             </p>
           </div>
           <div className="space-y-3">
-            <FieldLabel htmlFor="office-user">User ID</FieldLabel>
+            <FieldLabel
+              htmlFor="office-user"
+              hint="Идентификатор аккаунта пользователя в CRM"
+            >
+              Пользователь
+            </FieldLabel>
             <Input
               id="office-user"
               value={officeUserId}
               onChange={(e) => setOfficeUserId(e.target.value)}
-              placeholder="UUID пользователя"
+              placeholder="Вставьте идентификатор пользователя"
               data-testid="admin-journey-office-user"
             />
           </div>
@@ -948,8 +953,9 @@ export default function AdminJourney() {
               <p className="text-sm text-muted-foreground mt-1">
                 {detail.data?.currentTitle?.title || 'Без звания'} ·{' '}
                 {detail.data?.metricValue ?? 0} {detail.data?.metricLabel || ''} ·{' '}
-                {detail.data?.summary?.earned ?? 0}/
-                {detail.data?.summary?.total ?? 0} достижений
+                Получено достижений:{' '}
+                {detail.data?.summary?.earned ?? 0} из{' '}
+                {detail.data?.summary?.total ?? 0}
               </p>
             </div>
             <Button type="button" intent="outline" onClick={() => setDetail(null)}>

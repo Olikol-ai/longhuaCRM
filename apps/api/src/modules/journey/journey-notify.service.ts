@@ -215,7 +215,7 @@ export class JourneyNotifyService {
         '',
         `Редкость: ${rarity}.`,
         '',
-        'Твой путь продолжается!',
+        'Достижение получено. Путь LONGHUA продолжается!',
       ]
         .filter((line) => line !== undefined)
         .join('\n');
@@ -225,7 +225,7 @@ export class JourneyNotifyService {
       const rarity = RARITY_RU[a.title?.rarity || 'common'] || 'Обычное';
       lines.push(`🐉 «${a.title?.title || a.titleCode}» (${rarity})`);
     }
-    lines.push('', 'Твой путь продолжается!');
+    lines.push('', 'Достижения получены. Путь LONGHUA продолжается!');
     return lines.join('\n');
   }
 }

@@ -93,4 +93,49 @@ describe('LONGHUA Journey achievement collection UI', () => {
     assert.match(page, /Доступно в коллекции/);
     assert.doesNotMatch(page, /placeholder=["']teacherId|UUID|uuid/);
   });
+
+  it('Journey UI copy is gender-neutral (no gendered past tense)', () => {
+    const hero = readFileSync(
+      join(root, 'src/design-system/domain/JourneySummaryHero.jsx'),
+      'utf8',
+    );
+    const progress = readFileSync(
+      join(root, 'src/design-system/domain/JourneyProgress.jsx'),
+      'utf8',
+    );
+    const shell = readFileSync(
+      join(root, 'src/components/journey/JourneyPageShell.jsx'),
+      'utf8',
+    );
+    const notify = readFileSync(
+      join(
+        root,
+        'apps/api/src/modules/journey/journey-notify.service.ts',
+      ),
+      'utf8',
+    );
+    assert.match(hero, /Открыто достижений:/);
+    assert.doesNotMatch(hero, /Ты уже открыл|открыл\(а\)|получил\(а\)/);
+    assert.match(progress, /До следующего достижения:/);
+    assert.match(progress, /Достигнуто высшее звание/);
+    assert.doesNotMatch(progress, /Вы достигли/);
+    assert.match(shell, /Достижение получено и добавлено в коллекцию/);
+    assert.doesNotMatch(shell, /Поздравляем! Достижение добавлено в вашу/);
+    assert.match(notify, /Достижение получено\. Путь LONGHUA продолжается!/);
+    assert.doesNotMatch(notify, /Твой путь продолжается/);
+  });
+
+  it('Journey catalog has no child-school wording and keeps adult titles', () => {
+    const catalog = readFileSync(
+      join(root, 'apps/api/src/modules/journey/journey-catalog.ts'),
+      'utf8',
+    );
+    assert.match(catalog, /Ну здравствуйте, ученики!/);
+    assert.match(catalog, /Группа, я вас всех запомнил/);
+    assert.match(catalog, /Армия китайских энтузиастов/);
+    assert.doesNotMatch(catalog, /Ну здравствуйте, дети/);
+    assert.doesNotMatch(catalog, /Дети, я вас всех запомнил/);
+    assert.doesNotMatch(catalog, /Армия маленьких китайцев/);
+    assert.doesNotMatch(catalog, /малыш|детск|ДЕТИ,\s*ТИХО/i);
+  });
 });

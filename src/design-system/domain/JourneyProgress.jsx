@@ -1,6 +1,34 @@
 import { useEffect, useState } from 'react';
 import { Card } from '@/design-system';
 
+/** Russian plural: 1 занятие / 2–4 занятия / 5+ занятий */
+function ruPlural(n, one, few, many) {
+  const abs = Math.abs(Number(n)) % 100;
+  const n1 = abs % 10;
+  if (abs > 10 && abs < 20) return many;
+  if (n1 > 1 && n1 < 5) return few;
+  if (n1 === 1) return one;
+  return many;
+}
+
+/**
+ * Gender-neutral progress copy: «До следующего достижения: 3 занятия».
+ */
+function formatRemainingToNext(remaining, metricLabel) {
+  const n = Number(remaining);
+  if (!Number.isFinite(n)) return '';
+  const label = String(metricLabel || '').toLowerCase();
+  let unit = '';
+  if (label.includes('посещ')) {
+    unit = ruPlural(n, 'посещение', 'посещения', 'посещений');
+  } else if (label.includes('занят')) {
+    unit = ruPlural(n, 'занятие', 'занятия', 'занятий');
+  }
+  return unit
+    ? `До следующего достижения: ${n} ${unit}`
+    : `До следующего достижения: ${n}`;
+}
+
 /**
  * Segment progress between current and next Journey title.
  * Formula: (metric - currentThreshold) / (nextThreshold - currentThreshold) * 100, clamped 0–100.
@@ -115,12 +143,14 @@ export function JourneyProgress({
         </div>
         {nextTitle ? (
           <p className="text-sm text-foreground">
-            Следующее звание: <strong>{nextTitle.title}</strong>
-            {remaining != null ? ` — осталось ${remaining}` : ''}
+            Следующее достижение: <strong>{nextTitle.title}</strong>
+            {remaining != null
+              ? `. ${formatRemainingToNext(remaining, metricLabel)}`
+              : ''}
           </p>
         ) : (
           <p className="text-sm text-foreground">
-            Вы достигли высшего звания LONGHUA Journey.
+            Достигнуто высшее звание LONGHUA Journey.
           </p>
         )}
       </div>

@@ -131,7 +131,7 @@ export function JourneySummaryHero({
           </div>
           <p className="text-sm sm:text-base font-medium text-foreground">
             {total > 0
-              ? `Ты уже открыл ${earned} из ${total} достижений!`
+              ? `Открыто достижений: ${earned} из ${total}`
               : 'Достижения появятся по мере прогресса.'}
           </p>
 

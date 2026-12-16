@@ -65,7 +65,7 @@ function CongratsOverlay({ items, onAck }) {
           </div>
         </div>
         <p className="text-sm text-foreground">
-          Поздравляем! Достижение добавлено в вашу коллекцию.
+          Достижение получено и добавлено в коллекцию.
         </p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" intent="primary" onClick={onAck}>
