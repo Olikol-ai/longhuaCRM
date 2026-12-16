@@ -10,6 +10,7 @@ import { AttendanceEntity } from '../lessons/entities/attendance.entity';
 import { PaymentEntity } from '../payments/entities/payment.entity';
 import { StudentEntity } from '../students/entities/student.entity';
 import { TeacherEntity } from '../teachers/entities/teacher.entity';
+import { UserEntity } from '../users/entities/user.entity';
 import { TeacherMonthlyPayoutEntity } from '../teacher-payments/entities/teacher-monthly-payout.entity';
 import { AssessmentResultEntity } from '../assessment/entities';
 import { HomeworkAssignmentEntity } from '../homework/entities/homework-assignment.entity';
@@ -39,6 +40,8 @@ export class JourneyMetricsService {
     private readonly studentRepo: Repository<StudentEntity>,
     @InjectRepository(TeacherEntity)
     private readonly teacherRepo: Repository<TeacherEntity>,
+    @InjectRepository(UserEntity)
+    private readonly userRepo: Repository<UserEntity>,
     @InjectRepository(TeacherMonthlyPayoutEntity)
     private readonly monthlyPayoutRepo: Repository<TeacherMonthlyPayoutEntity>,
     @InjectRepository(AssessmentResultEntity)
@@ -315,10 +318,45 @@ export class JourneyMetricsService {
     return this.monthsBetween(new Date(start), new Date());
   }
 
+  /**
+   * Teacher tenure starts at platform registration (`users.created_date`).
+   * Teachers without a linked user account have no measurable tenure (0).
+   * `teachers.hire_date` is unused legacy — do not read it.
+   */
+  async teacherRegistrationAt(teacherId: string): Promise<Date | null> {
+    const teacher = await this.teacherRepo.findOne({
+      where: { id: teacherId },
+      select: ['id', 'userId'],
+    });
+    if (!teacher?.userId) return null;
+    const user = await this.userRepo.findOne({
+      where: { id: teacher.userId },
+      select: ['id', 'createdDate'],
+    });
+    if (!user?.createdDate) return null;
+    const at = new Date(user.createdDate);
+    return Number.isNaN(at.getTime()) ? null : at;
+  }
+
   async teacherTenureMonths(teacherId: string): Promise<number> {
-    const teacher = await this.teacherRepo.findOne({ where: { id: teacherId } });
-    if (!teacher?.hireDate) return 0;
-    return this.monthsBetween(new Date(teacher.hireDate), new Date());
+    const registeredAt = await this.teacherRegistrationAt(teacherId);
+    if (!registeredAt) return 0;
+    return this.monthsBetween(registeredAt, new Date());
+  }
+
+  /** Calendar moment when tenure threshold (months) was crossed, or null. */
+  async teacherTenureReachedAt(
+    teacherId: string,
+    thresholdMonths: number,
+  ): Promise<Date | null> {
+    if (thresholdMonths < 1) return null;
+    const registeredAt = await this.teacherRegistrationAt(teacherId);
+    if (!registeredAt) return null;
+    const reached = new Date(registeredAt);
+    reached.setMonth(reached.getMonth() + thresholdMonths);
+    if (Number.isNaN(reached.getTime())) return null;
+    if (reached.getTime() > Date.now()) return null;
+    return reached;
   }
 
   async countExamPasses(studentId: string): Promise<number> {

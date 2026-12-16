@@ -693,8 +693,10 @@ export class JourneyService {
     return this.notify.listOutbox(limit);
   }
 
-  processOutbox(limit = 20) {
-    return this.notify.processPending(limit);
+  async processOutbox(limit = 20) {
+    const settled = await this.notify.settleHistoricalPending(limit);
+    const processed = await this.notify.processPending(limit);
+    return { processed, settled };
   }
 
   /** Exposed for LessonsService hook */

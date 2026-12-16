@@ -100,8 +100,9 @@ export class JourneyNotifyService {
       if (!telegramId) {
         for (const row of subjectRows) {
           row.status = 'skipped';
-          row.lastError = 'Telegram не привязан';
+          row.lastError = 'Ожидает привязки Telegram';
           row.attempts += 1;
+          row.nextAttemptAt = null;
           await this.outboxRepo.save(row);
           processed += 1;
         }
@@ -110,13 +111,21 @@ export class JourneyNotifyService {
 
       const text = this.formatMessage(subjectAwards);
       try {
-        await this.telegram.sendMessage(telegramId, text);
+        const result = await this.telegram.sendMessage(telegramId, text);
+        if (!result?.ok) {
+          const message =
+            result?.description ||
+            result?.error ||
+            'Telegram API отклонил отправку';
+          throw new Error(String(message));
+        }
         const sentAt = new Date();
         for (const row of subjectRows) {
           row.status = 'sent';
           row.sentAt = sentAt;
           row.attempts += 1;
           row.lastError = null;
+          row.nextAttemptAt = null;
           await this.outboxRepo.save(row);
           processed += 1;
         }
@@ -136,6 +145,33 @@ export class JourneyNotifyService {
       }
     }
     return processed;
+  }
+
+  /**
+   * Historical backfill enqueued Telegram rows while awards were already marked
+   * notified for the UI. Never spam users — settle those rows as skipped.
+   * Safe / additive: no deletes.
+   */
+  async settleHistoricalPending(limit = 100): Promise<number> {
+    const rows = await this.outboxRepo.find({
+      where: { status: 'pending' as JourneyOutboxStatus },
+      relations: { award: true },
+      order: { createdAt: 'ASC' },
+      take: limit,
+    });
+    let n = 0;
+    for (const row of rows) {
+      const award = row.award;
+      if (!award?.notifiedAt) continue;
+      if ((row.attempts || 0) > 0) continue;
+      row.status = 'skipped';
+      row.lastError = 'Историческое начисление — Telegram не отправляется';
+      row.attempts = Math.max(1, row.attempts || 0);
+      row.nextAttemptAt = null;
+      await this.outboxRepo.save(row);
+      n += 1;
+    }
+    return n;
   }
 
   /** Re-queue skipped rows when user links Telegram. */
@@ -161,6 +197,8 @@ export class JourneyNotifyService {
         },
       });
       for (const row of skipped) {
+        // Do not re-queue historical backfill skips.
+        if (/историческ/i.test(String(row.lastError || ''))) continue;
         row.status = 'pending';
         row.nextAttemptAt = new Date();
         row.lastError = null;
@@ -171,12 +209,43 @@ export class JourneyNotifyService {
     return n;
   }
 
-  async listOutbox(limit = 50): Promise<JourneyNotificationOutboxEntity[]> {
-    return this.outboxRepo.find({
+  async listOutbox(limit = 50): Promise<
+    Array<
+      JourneyNotificationOutboxEntity & {
+        displayStatus: string;
+        awardTitle: string | null;
+        titleCode: string | null;
+        subjectType: string | null;
+      }
+    >
+  > {
+    const rows = await this.outboxRepo.find({
       order: { updatedAt: 'DESC' },
       take: limit,
       relations: { award: { title: true } },
     });
+    return rows.map((row) => {
+      const displayStatus = this.displayStatusFor(row);
+      return Object.assign(row, {
+        displayStatus,
+        awardTitle: row.award?.title?.title ?? null,
+        titleCode: row.award?.titleCode ?? null,
+        subjectType: row.award?.subjectType ?? null,
+      });
+    });
+  }
+
+  private displayStatusFor(row: JourneyNotificationOutboxEntity): string {
+    if (row.status === 'sent') return 'Отправлено';
+    if (row.status === 'failed') return 'Ошибка отправки';
+    if (row.status === 'pending') return 'Ожидает отправки';
+    if (row.status === 'skipped') {
+      const err = String(row.lastError || '');
+      if (/привязк|не привязан/i.test(err)) return 'Ожидает привязки Telegram';
+      if (/историческ/i.test(err)) return 'Пропущено (история)';
+      return 'Пропущено';
+    }
+    return row.status;
   }
 
   private async resolveTelegramId(

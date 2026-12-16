@@ -21,6 +21,7 @@ import { JourneySyncService } from './journey-sync.service';
 import { JourneyService } from './journey.service';
 import { JourneyMeController } from './journey-me.controller';
 import { JourneyAdminController } from './journey-admin.controller';
+import { JourneyOutboxJobsService } from './journey-outbox.jobs';
 
 @Module({
   imports: [
@@ -48,14 +49,24 @@ import { JourneyAdminController } from './journey-admin.controller';
     JourneySyncService,
     JourneyBackfillService,
     JourneyEventsListener,
+    JourneyOutboxJobsService,
     JourneyService,
   ],
   exports: [JourneySyncService, JourneyService, JourneyNotifyService],
 })
 export class JourneyModule implements OnModuleInit {
-  constructor(private readonly awards: JourneyAwardsService) {}
+  constructor(
+    private readonly awards: JourneyAwardsService,
+    private readonly notify: JourneyNotifyService,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     await this.awards.ensureCatalog();
+    // Settle historical backfill outbox once at boot (idempotent, no deletes).
+    try {
+      await this.notify.settleHistoricalPending(500);
+    } catch {
+      // non-fatal
+    }
   }
 }

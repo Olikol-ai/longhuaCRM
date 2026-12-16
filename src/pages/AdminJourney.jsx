@@ -165,6 +165,8 @@ export default function AdminJourney() {
   const [officeUserId, setOfficeUserId] = useState('');
   const [officeComment, setOfficeComment] = useState('');
   const [officeBusy, setOfficeBusy] = useState(false);
+  const [officeUsers, setOfficeUsers] = useState([]);
+  const [officeVisits, setOfficeVisits] = useState([]);
   const [outbox, setOutbox] = useState([]);
   const [outboxBusy, setOutboxBusy] = useState(false);
 
@@ -172,11 +174,54 @@ export default function AdminJourney() {
     setLoading(true);
     setError('');
     try {
-      const [overview, titles] = await Promise.all([
+      const [overview, titles, directory, visits] = await Promise.all([
         api.journey.adminOverview(),
         api.journey.titles().catch(() => null),
+        api.users.directory().catch(() => []),
+        api.journey.listOfficeVisits(40).catch(() => []),
       ]);
       setData(overview);
+      const accounts = (Array.isArray(directory) ? directory : [])
+        .filter(
+          (row) =>
+            row?.has_account !== false &&
+            row?.hasAccount !== false &&
+            (row?.user_id || row?.userId || row?.id) &&
+            row?.entry_type !== 'student_profile' &&
+            row?.entry_type !== 'teacher_profile' &&
+            row?.entry_type !== 'tutor_profile' &&
+            String(row?.status || '').toLowerCase() !== 'blocked',
+        )
+        .map((row) => {
+          const userId = row.user_id || row.userId || row.id;
+          const name =
+            row.full_name ||
+            row.fullName ||
+            [row.first_name || row.firstName, row.last_name || row.lastName]
+              .filter(Boolean)
+              .join(' ') ||
+            row.email ||
+            userId;
+          const role = row.role || 'user';
+          const roleLabel =
+            role === 'teacher'
+              ? 'преподаватель'
+              : role === 'student'
+                ? 'ученик'
+                : role === 'tutor'
+                  ? 'тьютор'
+                  : role === 'admin'
+                    ? 'админ'
+                    : role;
+          const email = row.email ? String(row.email) : '';
+          return {
+            value: String(userId),
+            label: `${name} · ${roleLabel}${email ? ` · ${email}` : ''}`,
+          };
+        })
+        .sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+      setOfficeUsers(accounts);
+      setOfficeVisits(Array.isArray(visits) ? visits : []);
       const list = Array.isArray(titles)
         ? titles
         : [
@@ -196,6 +241,7 @@ export default function AdminJourney() {
 
   useEffect(() => {
     load();
+    loadOutbox().catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -378,20 +424,27 @@ export default function AdminJourney() {
     }
   };
 
+  const officeUserOptions = useMemo(() => officeUsers, [officeUsers]);
+
   const recordOfficeVisit = async () => {
     setFormError('');
     setBackfillMsg('');
     if (!officeUserId.trim()) {
-      setFormError('Укажите userId для визита в офис.');
+      setFormError('Выберите пользователя из списка.');
       return;
     }
+    if (officeBusy) return;
     setOfficeBusy(true);
     try {
       await api.journey.createOfficeVisit({
         userId: officeUserId.trim(),
         comment: officeComment.trim() || undefined,
       });
-      setBackfillMsg('Визит в офис записан.');
+      const visits = await api.journey.listOfficeVisits(40).catch(() => []);
+      setOfficeVisits(Array.isArray(visits) ? visits : []);
+      setBackfillMsg(
+        `Визит в офис записан. Всего недавних визитов: ${Array.isArray(visits) ? visits.length : '—'}`,
+      );
       setOfficeComment('');
     } catch (err) {
       setFormError(err?.message || 'Не удалось записать визит');
@@ -415,8 +468,12 @@ export default function AdminJourney() {
   const flushOutbox = async () => {
     setOutboxBusy(true);
     try {
-      const res = await api.journey.processOutbox(20);
-      setBackfillMsg(`Outbox обработан: ${res?.processed ?? 0}`);
+      const res = await api.journey.processOutbox(40);
+      const processed = res?.processed ?? 0;
+      const settled = res?.settled ?? 0;
+      setBackfillMsg(
+        `Outbox: обработано ${processed}, исторических пропущено ${settled}`,
+      );
       await loadOutbox();
     } catch (err) {
       setFormError(err?.message || 'Не удалось обработать outbox');
@@ -850,16 +907,19 @@ export default function AdminJourney() {
           <div className="space-y-3">
             <FieldLabel
               htmlFor="office-user"
-              hint="Идентификатор аккаунта пользователя в CRM"
+              hint="Аккаунты CRM: преподаватели, ученики и другие роли"
             >
               Пользователь
             </FieldLabel>
-            <Input
+            <SearchableSelect
               id="office-user"
               value={officeUserId}
-              onChange={(e) => setOfficeUserId(e.target.value)}
-              placeholder="Вставьте идентификатор пользователя"
-              data-testid="admin-journey-office-user"
+              onChange={setOfficeUserId}
+              options={officeUserOptions}
+              placeholder="Выберите пользователя"
+              searchPlaceholder="Поиск по имени или email…"
+              emptyText="Пользователи не найдены"
+              testId="admin-journey-office-user"
             />
           </div>
           <div className="space-y-3">
@@ -874,12 +934,17 @@ export default function AdminJourney() {
             type="button"
             intent="primary"
             loading={officeBusy}
-            disabled={officeBusy}
+            disabled={officeBusy || !officeUserId}
             onClick={recordOfficeVisit}
             data-testid="admin-journey-office-submit"
           >
             Записать визит
           </Button>
+          {officeVisits.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Недавних визитов в списке: {officeVisits.length}
+            </p>
+          ) : null}
         </Card>
 
         <Card className="p-4 sm:p-5 space-y-4 border-border/80 shadow-sm">
@@ -887,7 +952,8 @@ export default function AdminJourney() {
             <div>
               <h2 className="text-lg font-semibold">Telegram outbox</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Ошибки и статусы уведомлений о наградах.
+                Очередь уведомлений о наградах через рабочий CRM Telegram-бот.
+                Обрабатывается автоматически каждую минуту.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -917,23 +983,60 @@ export default function AdminJourney() {
             </p>
           ) : (
             <div className="space-y-2 max-h-64 overflow-auto">
-              {outbox.map((row) => (
-                <div
-                  key={row.id}
-                  className="rounded-xl border border-border/70 px-3 py-2 text-sm"
-                  data-testid="admin-journey-outbox-row"
-                >
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <span className="font-medium">{row.status}</span>
-                    <span className="text-muted-foreground tabular-nums">
-                      попыток: {row.attempts ?? 0}
-                    </span>
+              {outbox.map((row) => {
+                const label =
+                  row.displayStatus ||
+                  row.display_status ||
+                  row.status;
+                const title =
+                  row.awardTitle ||
+                  row.award_title ||
+                  row.titleCode ||
+                  row.title_code ||
+                  row.awardId ||
+                  row.award_id;
+                const sentAt = row.sentAt || row.sent_at;
+                const nextAt = row.nextAttemptAt || row.next_attempt_at;
+                const err = row.lastError || row.last_error;
+                return (
+                  <div
+                    key={row.id}
+                    className="rounded-xl border border-border/70 px-3 py-2 text-sm"
+                    data-testid="admin-journey-outbox-row"
+                  >
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <span className="font-medium">{label}</span>
+                      <span className="text-muted-foreground tabular-nums">
+                        попыток: {row.attempts ?? 0}
+                      </span>
+                    </div>
+                    {title ? (
+                      <p className="text-xs text-muted-foreground mt-1 truncate">
+                        {title}
+                      </p>
+                    ) : null}
+                    {sentAt ? (
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Отправлено:{' '}
+                        {new Date(sentAt).toLocaleString('ru-RU', {
+                          timeZone: 'Europe/Moscow',
+                        })}
+                      </p>
+                    ) : null}
+                    {nextAt && row.status === 'failed' ? (
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Следующая попытка:{' '}
+                        {new Date(nextAt).toLocaleString('ru-RU', {
+                          timeZone: 'Europe/Moscow',
+                        })}
+                      </p>
+                    ) : null}
+                    {err ? (
+                      <p className="text-xs text-red-600 mt-1">{err}</p>
+                    ) : null}
                   </div>
-                  {row.lastError ? (
-                    <p className="text-xs text-red-600 mt-1">{row.lastError}</p>
-                  ) : null}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Card>

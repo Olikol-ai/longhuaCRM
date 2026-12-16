@@ -52,7 +52,10 @@ export class TeacherEntity {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
-  /** Admin-confirmed work start date for tenure achievements (nullable, no backfill). */
+  /**
+   * Legacy unused column. Teacher Journey tenure uses `users.created_date`.
+   * Kept physically for production safety — do not read or write in app logic.
+   */
   @Column({ name: 'hire_date', type: 'date', nullable: true })
   hireDate: string | null;
 

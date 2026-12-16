@@ -147,7 +147,7 @@ export default function LessonDetailModal({
   const canMarkAttendance =
     Boolean(isTeacher) && !isAdmin && lesson.status === "planned" && isGroupLesson;
   const showAdminStatusActions =
-    Boolean(isAdmin) && lesson.status === "planned";
+    Boolean(isAdmin) && lesson.status !== "cancelled";
   const canChangeStudents = Boolean(isAdmin || isTeacher || isTutor) && !isTrialLesson;
   const wasInSeries = lessonBelongsToSeries(lesson);
 
@@ -1019,14 +1019,16 @@ export default function LessonDetailModal({
           {showAdminStatusActions ? (
             <div className="flex flex-col gap-2 px-4 sm:px-5 py-4 border-t border-border flex-shrink-0 min-w-0">
               <div className="flex flex-col gap-2 @[26rem]:flex-row @[26rem]:flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => requestStatusChange("completed")}
-                  className={`${actionBtnBase} @[26rem]:flex-1 @[26rem]:min-w-[8.5rem] bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 dark:hover:bg-emerald-950/70`}
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Проведено</span>
-                </button>
+                {lesson.status === "planned" ? (
+                  <button
+                    type="button"
+                    onClick={() => requestStatusChange("completed")}
+                    className={`${actionBtnBase} @[26rem]:flex-1 @[26rem]:min-w-[8.5rem] bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400 dark:hover:bg-emerald-950/70`}
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>Проведено</span>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => requestStatusChange("cancelled")}
@@ -1035,7 +1037,7 @@ export default function LessonDetailModal({
                   <XCircle className="w-4 h-4 shrink-0" />
                   <span>Отменить</span>
                 </button>
-                {isGroupLesson ? (
+                {lesson.status === "planned" && isGroupLesson ? (
                   <button
                     type="button"
                     onClick={() => requestStatusChange("missed")}
@@ -1046,7 +1048,7 @@ export default function LessonDetailModal({
                   </button>
                 ) : null}
               </div>
-              {isGroupLesson ? (
+              {lesson.status === "planned" && isGroupLesson ? (
                 <button
                   type="button"
                   onClick={() => requestStatusChange("missed_no_notice")}

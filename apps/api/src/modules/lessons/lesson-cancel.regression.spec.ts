@@ -13,7 +13,7 @@ type LessonRow = {
 /**
  * Regression: PATCH { status: 'cancelled' } must route through cancel() and
  * remain idempotent for already-cancelled lessons. Series cancel must use the
- * recurrence advisory lock path.
+ * recurrence advisory lock path. Admin may cancel completed school lessons.
  */
 describe('LessonsService.cancel regression', () => {
   function buildCancelHarness(initial: {
@@ -22,7 +22,9 @@ describe('LessonsService.cancel regression', () => {
     recurrenceSeriesId?: string | null;
     primaryTeacherStudentContactId?: string | null;
     date?: string;
+    actorRole?: string;
   }) {
+    const actorRole = initial.actorRole || 'admin';
     const lesson: LessonRow = {
       id: initial.id,
       status: initial.status,
@@ -37,6 +39,10 @@ describe('LessonsService.cancel regression', () => {
       save: jest.fn(async (row: LessonRow) => {
         Object.assign(lesson, row);
         return lesson;
+      }),
+      update: jest.fn(async (_where: unknown, patch: { status: string }) => {
+        Object.assign(lesson, patch);
+        return { affected: 1 };
       }),
     };
     const bookingRepo: any = {
@@ -53,16 +59,17 @@ describe('LessonsService.cancel regression', () => {
         if (name.includes('Attendance')) return attendanceRepo;
         return lessonRepo;
       }),
+      query: jest.fn(async () => undefined),
     };
 
     const dataSource: any = {
-      transaction: jest.fn(async (work: (m: any) => Promise<LessonRow>) =>
+      transaction: jest.fn(async (work: (m: any) => Promise<unknown>) =>
         work(manager),
       ),
     };
 
     const recurrenceExceptions: any = {
-      withSeriesLock: jest.fn(async (_id: string, work: () => Promise<LessonRow>) =>
+      withSeriesLock: jest.fn(async (_id: string, work: () => Promise<unknown>) =>
         work(),
       ),
       markSkipped: jest.fn(async () => undefined),
@@ -82,38 +89,68 @@ describe('LessonsService.cancel regression', () => {
       restoreForCancelledLesson: jest.fn(async () => false),
     };
 
+    const studentBalanceService: any = {
+      restoreBalancesForDeletedLesson: jest.fn(async () => 0),
+    };
+
+    const normalizeRole = (role: string) =>
+      String(role || '')
+        .trim()
+        .toLowerCase();
+
     const cancel = async (id: string): Promise<LessonRow> => {
-      await lessonAccess.assertCanWriteLesson({ role: 'admin' }, id);
+      await lessonAccess.assertCanWriteLesson({ role: actorRole }, id);
       const preview = await repository.findById(id);
       if (!preview) throw new Error('not found');
 
-      const runCancel = async (): Promise<LessonRow> =>
+      const runCancel = async () =>
         dataSource.transaction(async (tx: any) => {
           const locked = (await tx
             .getRepository({ name: 'LessonEntity' })
             .findOne()) as LessonRow | null;
           if (!locked) throw new Error('not found');
 
+          const isAdmin = normalizeRole(actorRole) === 'admin';
           const isContactLesson = Boolean(locked.primaryTeacherStudentContactId);
-          const canCancelCompletedContact =
-            locked.status === 'completed' && isContactLesson;
+          const previousLessonStatus = locked.status;
 
           if (locked.status === 'cancelled') {
-            return locked;
+            return {
+              lesson: locked,
+              affectedRows: 0,
+              idempotent: true,
+              previousLessonStatus,
+            };
           }
 
-          if (locked.status !== 'planned' && !canCancelCompletedContact) {
+          const canCancelCompletedContact =
+            locked.status === 'completed' && isContactLesson;
+          const canCancel =
+            isAdmin ||
+            locked.status === 'planned' ||
+            canCancelCompletedContact;
+          if (!canCancel) {
             throw new ConflictException(
               'Отменить можно только запланированное занятие',
             );
           }
 
-          if (canCancelCompletedContact) {
-            await contactBalanceService.restoreForCancelledLesson(id, tx);
+          if (previousLessonStatus === 'completed') {
+            await studentBalanceService.restoreBalancesForDeletedLesson(id, tx);
+            if (isContactLesson) {
+              await contactBalanceService.restoreForCancelledLesson(id, tx);
+            }
+            await tx.query(
+              `UPDATE teacher_payments SET amount = 0 WHERE lesson_id = $1 AND status = 'pending'`,
+              [id],
+            );
           }
 
           locked.status = 'cancelled';
-          await tx.getRepository({ name: 'LessonEntity' }).save(locked);
+          await tx.getRepository({ name: 'LessonEntity' }).update(
+            { id },
+            { status: 'cancelled' },
+          );
 
           if (locked.recurrenceSeriesId) {
             await recurrenceExceptions.markSkipped(
@@ -131,12 +168,21 @@ describe('LessonsService.cancel regression', () => {
           await tx
             .getRepository({ name: 'AttendanceEntity' })
             .update({ lessonId: id }, { attendanceStatus: 'cancelled' });
-          return locked;
+          return {
+            lesson: locked,
+            affectedRows: 1,
+            idempotent: false,
+            previousLessonStatus,
+          };
         });
 
-      return preview.recurrenceSeriesId
-        ? recurrenceExceptions.withSeriesLock(preview.recurrenceSeriesId, runCancel)
-        : runCancel();
+      const outcome = preview.recurrenceSeriesId
+        ? await recurrenceExceptions.withSeriesLock(
+            preview.recurrenceSeriesId,
+            runCancel,
+          )
+        : await runCancel();
+      return outcome.lesson;
     };
 
     const updateRoutesCancel = async (
@@ -159,6 +205,8 @@ describe('LessonsService.cancel regression', () => {
       bookingRepo,
       attendanceRepo,
       contactBalanceService,
+      studentBalanceService,
+      manager,
     };
   }
 
@@ -209,15 +257,39 @@ describe('LessonsService.cancel regression', () => {
     expect(h.attendanceRepo.update).not.toHaveBeenCalled();
   });
 
-  it('rejects cancel of completed school lesson without mutating balance', async () => {
+  it('rejects teacher cancel of completed school lesson without mutating balance', async () => {
     const h = buildCancelHarness({
       id: 'lesson-done',
       status: 'completed',
       primaryTeacherStudentContactId: null,
+      actorRole: 'teacher',
     });
     await expect(h.cancel('lesson-done')).rejects.toBeInstanceOf(ConflictException);
-    expect(h.contactBalanceService.restoreForCancelledLesson).not.toHaveBeenCalled();
+    expect(h.studentBalanceService.restoreBalancesForDeletedLesson).not.toHaveBeenCalled();
     expect(h.lesson.status).toBe('completed');
+  });
+
+  it('admin cancels completed school lesson and restores balances', async () => {
+    const h = buildCancelHarness({
+      id: 'lesson-admin-done',
+      status: 'completed',
+      primaryTeacherStudentContactId: null,
+      actorRole: 'admin',
+    });
+    const row = await h.cancel('lesson-admin-done');
+    expect(row.status).toBe('cancelled');
+    expect(h.studentBalanceService.restoreBalancesForDeletedLesson).toHaveBeenCalled();
+    expect(h.manager.query).toHaveBeenCalled();
+  });
+
+  it('admin cancels rescheduled lesson', async () => {
+    const h = buildCancelHarness({
+      id: 'lesson-resched',
+      status: 'rescheduled',
+      actorRole: 'admin',
+    });
+    const row = await h.cancel('lesson-resched');
+    expect(row.status).toBe('cancelled');
   });
 
   it('cancels completed private-contact lesson and restores contact balance', async () => {
@@ -225,9 +297,11 @@ describe('LessonsService.cancel regression', () => {
       id: 'lesson-contact',
       status: 'completed',
       primaryTeacherStudentContactId: 'contact-1',
+      actorRole: 'teacher',
     });
     const row = await h.cancel('lesson-contact');
     expect(row.status).toBe('cancelled');
     expect(h.contactBalanceService.restoreForCancelledLesson).toHaveBeenCalled();
+    expect(h.studentBalanceService.restoreBalancesForDeletedLesson).toHaveBeenCalled();
   });
 });

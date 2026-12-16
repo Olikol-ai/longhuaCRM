@@ -1110,7 +1110,10 @@ export class LessonsService {
       const allowingContactCancel =
         Boolean(before.primaryTeacherStudentContactId) &&
         payload.status === 'cancelled';
-      if (!allowingContactCancel) {
+      const allowingAdminCancel =
+        normalizeRole(actor.role) === 'admin' &&
+        payload.status === 'cancelled';
+      if (!allowingContactCancel && !allowingAdminCancel) {
         throw new ConflictException(
           'Нельзя изменить статус завершённого занятия: баланс и начисления уже зафиксированы',
         );
@@ -1118,7 +1121,8 @@ export class LessonsService {
     }
 
     // UI cancels via PATCH { status: 'cancelled' }. Route through cancel() so we
-    // take the same pessimistic lock as cron completion and reject non-planned.
+    // take the same pessimistic lock as cron completion.
+    // Admin may cancel from any non-cancelled status; teachers: planned (+ completed private-contact).
     // Already-cancelled is handled idempotently inside cancel().
     if (typeof payload.status === 'string' && payload.status === 'cancelled') {
       return this.cancel(actor, id);
@@ -2664,28 +2668,54 @@ export class LessonsService {
           throw new NotFoundException('Lesson not found');
         }
 
+        const isAdmin = normalizeRole(actor.role) === 'admin';
         const isContactLesson = Boolean(lesson.primaryTeacherStudentContactId);
-        const canCancelCompletedContact =
-          lesson.status === 'completed' && isContactLesson;
+        const previousLessonStatus = lesson.status;
 
         // Idempotent: already cancelled → return as-is (no balance / booking side-effects).
         if (lesson.status === 'cancelled') {
-          return { lesson, affectedRows: 0, idempotent: true as const };
+          return {
+            lesson,
+            affectedRows: 0,
+            idempotent: true as const,
+            previousLessonStatus,
+          };
         }
 
-        // Planned: free the slot. Completed private-contact: restore private balance.
-        // School CRM completed lessons stay locked (balance + TeacherPayment).
-        if (lesson.status !== 'planned' && !canCancelCompletedContact) {
+        // Admin: cancel from any current status.
+        // Teacher/other: planned, or completed private-contact lesson only.
+        const canCancelCompletedContact =
+          lesson.status === 'completed' && isContactLesson;
+        const canCancel =
+          isAdmin ||
+          lesson.status === 'planned' ||
+          canCancelCompletedContact;
+        if (!canCancel) {
           throw new ConflictException(
             'Отменить можно только запланированное занятие',
           );
         }
 
-        if (canCancelCompletedContact) {
-          await this.contactBalanceService.restoreForCancelledLesson(
+        // Reverse financial side-effects of a completed lesson (admin correction
+        // or private-contact cancel). Awards are never revoked.
+        if (previousLessonStatus === 'completed') {
+          await this.studentBalanceService.restoreBalancesForDeletedLesson(
             lessonId,
             manager,
-            actor.sub,
+          );
+          if (isContactLesson) {
+            await this.contactBalanceService.restoreForCancelledLesson(
+              lessonId,
+              manager,
+              actor.sub,
+            );
+          }
+          // Soft-void pending teacher accrual (no DELETE). Paid accruals left intact.
+          await manager.query(
+            `UPDATE teacher_payments
+             SET amount = 0
+             WHERE lesson_id = $1 AND status = 'pending'`,
+            [lessonId],
           );
         }
 
@@ -2722,13 +2752,19 @@ export class LessonsService {
           { attendanceStatus: 'cancelled' },
         );
 
-        return { lesson, affectedRows, idempotent: false as const };
+        return {
+          lesson,
+          affectedRows,
+          idempotent: false as const,
+          previousLessonStatus,
+        };
       });
 
     let outcome: {
       lesson: LessonEntity;
       affectedRows: number;
       idempotent: boolean;
+      previousLessonStatus: string;
     };
     try {
       outcome = preview.recurrenceSeriesId
@@ -2763,10 +2799,11 @@ export class LessonsService {
         event: 'lesson.cancel.completed',
         lessonId,
         actorUserId: actor.sub,
-        previousStatus,
+        previousStatus: outcome.previousLessonStatus || previousStatus,
         newStatus: 'cancelled',
         affectedRows: outcome.affectedRows,
         idempotent: outcome.idempotent,
+        actorRole: normalizeRole(actor.role),
       }),
     );
     await this.audit.log({
@@ -2774,7 +2811,7 @@ export class LessonsService {
       action: 'lesson.cancel.completed',
       entityType: 'Lesson',
       entityId: lessonId,
-      summary: `lesson.cancel.completed lessonId=${lessonId} previousStatus=${previousStatus} newStatus=cancelled affectedRows=${outcome.affectedRows}${outcome.idempotent ? ' idempotent=1' : ''}`,
+      summary: `lesson.cancel.completed lessonId=${lessonId} previousStatus=${outcome.previousLessonStatus || previousStatus} newStatus=cancelled affectedRows=${outcome.affectedRows}${outcome.idempotent ? ' idempotent=1' : ''}`,
     });
 
     if (!outcome.idempotent) {
@@ -2786,10 +2823,17 @@ export class LessonsService {
         : null;
       const studentIds =
         await this.lessonConfirmations.resolveParticipantStudentIds(lesson);
+      // Timely-cancel Journey metric requires occurred_at < scheduled_start_at;
+      // admin cancel of an already-completed (past) lesson is therefore not timely.
       void this.journeySync.recordScheduleEvent({
         lessonId,
         eventType: 'cancel',
         scheduledStartAt,
+        studentIds,
+      });
+      void this.journeySync.afterLessonChange({
+        teacherId: lesson.teacherId,
+        lessonDate: lesson.date,
         studentIds,
       });
     }

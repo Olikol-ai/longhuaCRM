@@ -91,6 +91,10 @@ describe('LONGHUA Journey achievement collection UI', () => {
     assert.match(page, /admin-journey-title/);
     assert.match(page, /За всё время/);
     assert.match(page, /Доступно в коллекции/);
+    assert.match(page, /admin-journey-office-user/);
+    assert.match(page, /users\.directory/);
+    assert.match(page, /SearchableSelect/);
+    assert.doesNotMatch(page, /Вставьте идентификатор пользователя/);
     assert.doesNotMatch(page, /placeholder=["']teacherId|UUID|uuid/);
   });
 

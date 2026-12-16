@@ -6,7 +6,6 @@ import { TeacherEntity } from '../teachers/entities/teacher.entity';
 import { StudentEntity } from '../students/entities/student.entity';
 import { JourneyAwardsService } from './journey-awards.service';
 import { JourneyMetricsService } from './journey-metrics.service';
-import { JourneyNotifyService } from './journey-notify.service';
 import type { JourneyMetricKind } from './entities';
 import { JourneyTitleEntity } from './entities';
 
@@ -65,7 +64,6 @@ export class JourneyBackfillService {
     private readonly lessonRepo: Repository<LessonEntity>,
     private readonly metrics: JourneyMetricsService,
     private readonly awards: JourneyAwardsService,
-    private readonly notify: JourneyNotifyService,
   ) {}
 
   async run(options?: { dryRun?: boolean }): Promise<JourneyBackfillReport> {
@@ -91,7 +89,7 @@ export class JourneyBackfillService {
       'office_visits: только подтверждённые admin-визиты; IP/GPS/прошлые визиты без записи не начисляем',
     );
     report.ambiguities.push(
-      'teacher_tenure_months: без hire_date автоматический tenure пропускается',
+      'teacher_tenure_months: стаж от users.created_date; без связанного user_id tenure = 0',
     );
     report.ambiguities.push(
       'homework became_overdue_at: штамп просрочки только вперёд; стрик ДЗ считается по текущим данным',
@@ -99,7 +97,7 @@ export class JourneyBackfillService {
 
     // ALL teachers present in CRM (including inactive) — history must not be limited to active directory.
     const teachers = await this.teacherRepo.find({
-      select: ['id', 'name', 'status', 'userId', 'hireDate'],
+      select: ['id', 'name', 'status', 'userId'],
       order: { name: 'ASC' },
     });
     const teacherTitles = await this.awards.listActiveTitles('teacher');
@@ -241,9 +239,7 @@ export class JourneyBackfillService {
         awardedAtByCode,
       });
 
-      if (granted.length) {
-        await this.notify.enqueueAwards(granted.map((g) => g.id));
-      }
+      // Historical grants are markNotified — do not enqueue Telegram (no spam).
     }
     return totalGranted;
   }
@@ -282,6 +278,9 @@ export class JourneyBackfillService {
     }
     if (metricKind === 'teacher_lesson_day_streak' && subjectType === 'teacher') {
       return this.teacherDayStreakReachedAt(subjectId, threshold);
+    }
+    if (metricKind === 'teacher_tenure_months' && subjectType === 'teacher') {
+      return this.metrics.teacherTenureReachedAt(subjectId, threshold);
     }
     // Unique students / rebuy / exams / homework: earliest confirming event is non-trivial;
     // leave null → sync uses "now" only for brand-new grants (idempotent; existing awards untouched).

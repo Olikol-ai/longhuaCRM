@@ -87,8 +87,6 @@ export class JourneyAdminController {
   @Post('outbox/process')
   processOutbox(@Query('limit') limit?: string) {
     const n = limit ? Number(limit) : 20;
-    return this.journey.processOutbox(Number.isFinite(n) ? n : 20).then(
-      (processed) => ({ processed }),
-    );
+    return this.journey.processOutbox(Number.isFinite(n) ? n : 20);
   }
 }

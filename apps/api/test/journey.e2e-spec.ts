@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import { DataSource } from 'typeorm';
 import { calendarMonthBounds } from '../src/common/time/calendar-month-bounds';
 import { assertSafeTestDatabase } from './database-guard';
 import {
@@ -16,6 +17,7 @@ import {
 describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
   let app: INestApplication;
   let adminToken: string;
+  let ds: DataSource;
   const bounds = calendarMonthBounds();
 
   beforeAll(async () => {
@@ -23,6 +25,7 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
     await ensureDatabaseReady();
     assertSafeTestDatabase();
     app = await createTestApp();
+    ds = app.get(DataSource);
     const admin = await adminLogin(app);
     adminToken = admin.token;
   });
@@ -481,6 +484,47 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
     ).map((r) => r.award_id || r.awardId);
     const unique = new Set(awardIds.filter(Boolean));
     expect(unique.size).toBe(awardIds.filter(Boolean).length);
+
+    const flush = await api(app)
+      .post('/api/journey/admin/outbox/process?limit=50')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(flush.status);
+    expect(typeof flush.body.processed).toBe('number');
+    expect(typeof flush.body.settled).toBe('number');
+  });
+
+  it('admin office-visit user directory exposes searchable CRM accounts', async () => {
+    const directory = await api(app)
+      .get('/api/users/directory')
+      .set(authHeader(adminToken))
+      .expect(200);
+    expect(Array.isArray(directory.body)).toBe(true);
+    const accounts = (
+      directory.body as Array<{
+        has_account?: boolean;
+        hasAccount?: boolean;
+        user_id?: string;
+        userId?: string;
+        id?: string;
+        entry_type?: string;
+        role?: string;
+        full_name?: string;
+        fullName?: string;
+      }>
+    ).filter(
+      (row) =>
+        row.has_account !== false &&
+        row.hasAccount !== false &&
+        (row.user_id || row.userId || row.id) &&
+        row.entry_type !== 'student_profile' &&
+        row.entry_type !== 'teacher_profile',
+    );
+    expect(accounts.length).toBeGreaterThan(0);
+    expect(
+      accounts.some(
+        (row) => row.role === 'teacher' || row.role === 'student' || row.role === 'admin',
+      ),
+    ).toBe(true);
   });
 
   it('heals 1/1 teacher_lessons_1 to earned and backfill is idempotent for all teachers', async () => {
@@ -575,6 +619,46 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       .set(authHeader(adminToken))
       .expect(200);
     expect(Array.isArray(adminView.body.achievements)).toBe(true);
+  });
+
+  it('teacher tenure awards from users.created_date and is idempotent', async () => {
+    const teacher = await createTeacher('TenureReg');
+
+    await ds.query(
+      `UPDATE users SET created_date = NOW() - INTERVAL '45 days' WHERE id = $1`,
+      [teacher.userId],
+    );
+
+    const apply1 = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=false')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(apply1.status);
+
+    const view = await api(app)
+      .get(`/api/journey/admin/teachers/${teacher.teacherId}`)
+      .set(authHeader(adminToken))
+      .expect(200);
+    expect(
+      (view.body.awards as Array<{ title_code: string }>).some(
+        (a) => a.title_code === 'teacher_tenure_1m',
+      ),
+    ).toBe(true);
+
+    const apply2 = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=false')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(apply2.status);
+    expect(apply2.body.teacher_awards_granted).toBe(0);
+
+    const titles = await api(app)
+      .get('/api/journey/admin/titles')
+      .set(authHeader(adminToken))
+      .expect(200);
+    const tenure = (
+      titles.body as Array<{ code: string; description?: string }>
+    ).find((t) => t.code === 'teacher_tenure_1m');
+    expect(String(tenure?.description || '')).toMatch(/регистрац/i);
+    expect(String(tenure?.description || '')).not.toMatch(/hire_date/i);
   });
 
   it('overview hides inactive teachers; backfill still awards their history', async () => {
