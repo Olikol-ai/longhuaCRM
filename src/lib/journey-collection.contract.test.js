@@ -52,6 +52,14 @@ describe('LONGHUA Journey achievement collection UI', () => {
     assert.match(shell, /SCROLL_HEADER_OFFSET_PX|scroll-mt-24/);
     assert.match(shell, /break-words/);
     assert.doesNotMatch(shell, /zoom-in-95/);
+    assert.doesNotMatch(shell, /backdrop-blur/);
+    // Opaque panel: HSL channels require hsl(var(--card)), bare var(--card) is invalid.
+    assert.match(shell, /hsl\(var\(--card\)\)/);
+    assert.match(shell, /journey-congrats-panel/);
+    assert.doesNotMatch(
+      shell,
+      /color-mix\([^)]*var\(--card\)(?!\))/,
+    );
     assert.match(shell, /JourneyMedal/);
     assert.match(card, /Не получено/);
     assert.match(card, /data-status/);

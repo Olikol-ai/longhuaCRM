@@ -304,27 +304,52 @@ describe('Offline IndexedDB layer (Stage 3)', () => {
     assert.deepEqual(result.data.cards, ['cached']);
   });
 
-  it('blocks mutations while offline', () => {
+  it('blocks mutations only when the browser reports offline right now', () => {
     assert.equal(isMutationMethod('POST'), true);
     assert.equal(isMutationMethod('GET'), false);
-    markNetworkOffline();
-    assert.equal(isOfflineMode(), true);
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis.navigator || {}, 'onLine');
+    const nav = globalThis.navigator || {};
+    if (!globalThis.navigator) {
+      Object.defineProperty(globalThis, 'navigator', {
+        value: nav,
+        configurable: true,
+        writable: true,
+      });
+    }
+    Object.defineProperty(globalThis.navigator, 'onLine', {
+      configurable: true,
+      get: () => false,
+    });
     assert.throws(() => assertOnlineForMutation(), (err) => {
       assert.ok(err instanceof OfflineMutationError);
       assert.equal(err.message, OFFLINE_MUTATION_MESSAGE);
       return true;
     });
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis.navigator, 'onLine', originalDescriptor);
+    } else {
+      Object.defineProperty(globalThis.navigator, 'onLine', {
+        configurable: true,
+        get: () => true,
+      });
+    }
   });
 
-  it('does not block mutations merely because API mode is degraded', async () => {
+  it('does not block mutations for sticky offline or degraded mode', async () => {
     const { markNetworkDegraded, resetOfflineNetworkStateForTests } = await import(
       './offlineStatus.js'
     );
     resetOfflineNetworkStateForTests('online');
     markNetworkDegraded();
     assert.equal(isOfflineMode(), true);
-    // Soft degraded must not throw — password reset / login need to retry.
     assert.doesNotThrow(() => assertOnlineForMutation());
+
+    markNetworkOffline();
+    assert.equal(isOfflineMode(), true);
+    // Sticky offline without navigator.onLine === false must not block Journey ack etc.
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      assert.doesNotThrow(() => assertOnlineForMutation());
+    }
     resetOfflineNetworkStateForTests('online');
   });
 
@@ -355,9 +380,15 @@ describe('Stage 3 wiring contracts', () => {
 
   it('http blocks offline mutations and does not cache API in SW', () => {
     const http = readFileSync(join(root, 'src/api/http.js'), 'utf8');
+    const guard = readFileSync(join(root, 'src/lib/offline/offlineGuard.js'), 'utf8');
     assert.match(http, /assertOnlineForMutation/);
     assert.match(http, /isPublicAuthMutationPath/);
     assert.match(http, /\/auth\/forgot-password/);
+    // Sticky mode must not throw — only navigator.onLine === false.
+    assert.match(guard, /navigator\.onLine === false/);
+    assert.doesNotMatch(guard, /getOfflineMode\(\) === 'offline'/);
+    const auth = readFileSync(join(root, 'src/api/auth.js'), 'utf8');
+    assert.match(auth, /markNetworkOnline/);
     const sw = readFileSync(join(root, 'public/sw.js'), 'utf8');
     assert.match(sw, /isApiRequest/);
     assert.match(sw, /isSocketRequest/);

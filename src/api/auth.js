@@ -1,4 +1,5 @@
 import { apiFetch, getToken, setToken } from './http';
+import { markNetworkOnline } from '@/lib/offline/offlineStatus';
 
 function flattenAuthResult(result) {
   if (result.token) setToken(result.token);
@@ -35,6 +36,8 @@ export const auth = {
       body: JSON.stringify({ email, password }),
     });
     setToken(result.token);
+    // Successful auth proves connectivity — clear sticky offline/degraded.
+    markNetworkOnline();
     return flattenAuthResult(result);
   },
   async register(email, password, firstName, lastName, options = {}) {

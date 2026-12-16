@@ -1,6 +1,5 @@
 import { apiFetch, getToken } from '@/api/http';
 import { OfflineMutationError } from '@/lib/offline/offlineGuard';
-import { isOfflineMode } from '@/lib/offline/offlineStatus';
 import { OFFLINE_OPEN_FILE_MESSAGE } from '@/lib/offline/constants';
 import {
   CANVA_ACCESS_NOTICE,
@@ -108,7 +107,9 @@ export function openExternalUrlInNewTab(url) {
  * ZIP archives cannot be previewed in-browser — download instead of a blank tab.
  */
 export async function openMaterial(material) {
-  if (isOfflineMode() || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+  // Only hard-block when the browser reports offline — sticky degraded must not
+  // prevent opening materials after a temporary API glitch.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new OfflineMutationError(OFFLINE_OPEN_FILE_MESSAGE);
   }
 

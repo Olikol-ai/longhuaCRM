@@ -31,19 +31,25 @@ function CongratsOverlay({ items, onAck, onGoToAchievement, busy }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/50"
+      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/70"
       role="dialog"
       aria-modal="true"
       aria-labelledby="journey-congrats-title"
       data-testid="journey-congrats-overlay"
     >
+      {/*
+        Solid opaque panel: --card is HSL channels (e.g. "0 0% 100%"), so it MUST
+        be wrapped in hsl(). Bare var(--card) in color-mix is invalid CSS and made
+        the dialog transparent — text looked overlapped with the page behind.
+      */}
       <div
-        className="w-full max-w-md max-h-[min(92dvh,40rem)] overflow-y-auto overscroll-contain rounded-2xl border shadow-xl p-4 sm:p-6"
+        className="w-full max-w-md max-h-[min(92dvh,40rem)] overflow-y-auto overscroll-contain rounded-2xl border-2 shadow-2xl p-4 sm:p-6 bg-[hsl(var(--card))] text-[hsl(var(--card-foreground))]"
         style={{
-          borderColor: 'color-mix(in srgb, var(--journey-gold) 55%, transparent)',
-          background:
-            'linear-gradient(160deg, color-mix(in srgb, var(--journey-gold) 14%, var(--card)), var(--card))',
+          borderColor: 'color-mix(in srgb, #c9a227 65%, #8a6d1a)',
+          backgroundImage:
+            'linear-gradient(165deg, color-mix(in srgb, #c9a227 16%, hsl(var(--card))) 0%, hsl(var(--card)) 42%, hsl(var(--card)) 100%)',
         }}
+        data-testid="journey-congrats-panel"
       >
         <div className="flex flex-col items-center text-center gap-3 sm:gap-4">
           <JourneyMedal
@@ -56,17 +62,17 @@ function CongratsOverlay({ items, onAck, onGoToAchievement, busy }) {
             className="mx-auto"
           />
           <div className="w-full min-w-0 space-y-2">
-            <p className="text-xs font-medium uppercase text-muted-foreground">
+            <p className="text-xs font-semibold uppercase text-muted-foreground tracking-wide">
               Новое достижение
             </p>
             <h2
               id="journey-congrats-title"
-              className="text-lg sm:text-xl font-bold text-foreground leading-snug break-words"
+              className="text-lg sm:text-xl font-bold text-foreground leading-snug break-words [text-wrap:pretty]"
             >
               {titleText}
             </h2>
             {description ? (
-              <p className="text-sm text-muted-foreground leading-relaxed break-words">
+              <p className="text-sm text-muted-foreground leading-relaxed break-words [text-wrap:pretty]">
                 {description}
               </p>
             ) : null}
@@ -75,12 +81,12 @@ function CongratsOverlay({ items, onAck, onGoToAchievement, busy }) {
         <p className="mt-4 text-sm text-foreground text-center leading-relaxed">
           Достижение получено и добавлено в коллекцию.
         </p>
-        <div className="mt-4 flex flex-col-reverse sm:flex-row gap-2 sm:justify-center">
+        <div className="mt-4 flex flex-col-reverse sm:flex-row gap-2 sm:justify-center relative z-10">
           <Button
             type="button"
             intent="outline"
             disabled={busy || !code}
-            className="w-full sm:w-auto"
+            className="w-full sm:w-auto min-h-11"
             onClick={() => onGoToAchievement(code)}
             data-testid="journey-congrats-goto"
           >
@@ -90,7 +96,7 @@ function CongratsOverlay({ items, onAck, onGoToAchievement, busy }) {
             type="button"
             intent="primary"
             disabled={busy}
-            className="w-full sm:w-auto"
+            className="w-full sm:w-auto min-h-11"
             onClick={onAck}
             data-testid="journey-congrats-ack"
           >

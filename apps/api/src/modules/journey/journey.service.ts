@@ -341,6 +341,10 @@ export class JourneyService {
       subjectType: 'teacher',
       subjectId: id,
     });
+    await this.awards.ackStaleUnacked({
+      subjectType: 'teacher',
+      subjectId: id,
+    });
     const unacked = await this.awards.listUnacked({
       subjectType: 'teacher',
       subjectId: id,
@@ -455,6 +459,10 @@ export class JourneyService {
     const titles = await this.awards.listActiveTitles('student');
     const progress = this.awards.resolveProgress(titles, metricValue);
     const allAwards = await this.awards.listAwards({
+      subjectType: 'student',
+      subjectId: id,
+    });
+    await this.awards.ackStaleUnacked({
       subjectType: 'student',
       subjectId: id,
     });

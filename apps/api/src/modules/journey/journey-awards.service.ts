@@ -132,6 +132,31 @@ export class JourneyAwardsService {
     });
   }
 
+  /**
+   * Quietly mark old unacked awards as notified so historical backfill / heal
+   * rows do not spam the in-app «Новое достижение» dialog after every login.
+   * Does not delete awards; only sets notified_at when awarded_at is older than
+   * maxAgeMs (default 72h).
+   */
+  async ackStaleUnacked(params: {
+    subjectType: JourneySubjectType;
+    subjectId: string;
+    maxAgeMs?: number;
+  }): Promise<number> {
+    const maxAgeMs = params.maxAgeMs ?? 72 * 60 * 60 * 1000;
+    const cutoff = new Date(Date.now() - maxAgeMs);
+    const result = await this.awardRepo
+      .createQueryBuilder()
+      .update(JourneyAwardEntity)
+      .set({ notifiedAt: () => 'NOW()' })
+      .where('subject_type = :subjectType', { subjectType: params.subjectType })
+      .andWhere('subject_id = :subjectId', { subjectId: params.subjectId })
+      .andWhere('notified_at IS NULL')
+      .andWhere('awarded_at < :cutoff', { cutoff })
+      .execute();
+    return result.affected ?? 0;
+  }
+
   async ackNotifications(params: {
     subjectType: JourneySubjectType;
     subjectId: string;
