@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Repository } from 'typeorm';
 import {
   JourneyAwardEntity,
+  JourneyMetricKind,
   JourneySubjectType,
   JourneyTitleEntity,
   JOURNEY_STUDENT_PERIOD,
@@ -28,7 +29,7 @@ export class JourneyAwardsService {
 
   /**
    * Idempotent catalog ensure:
-   * - upserts active seeds (lifetime teacher + student)
+   * - upserts active seeds (lifetime + expanded catalog)
    * - deactivates legacy monthly teacher titles (awards rows kept)
    */
   async ensureCatalog(): Promise<void> {
@@ -42,6 +43,12 @@ export class JourneyAwardsService {
         existing.iconKey = seed.iconKey;
         existing.title = seed.title;
         existing.description = seed.description;
+        existing.category = seed.category;
+        existing.rarity = seed.rarity;
+        existing.isSecret = Boolean(seed.isSecret);
+        existing.metricKind = seed.metricKind;
+        existing.displayPriority = seed.displayPriority;
+        existing.isFinancePrivate = Boolean(seed.isFinancePrivate);
         await this.titleRepo.save(existing);
         continue;
       }
@@ -55,6 +62,12 @@ export class JourneyAwardsService {
           iconKey: seed.iconKey,
           title: seed.title,
           description: seed.description,
+          category: seed.category,
+          rarity: seed.rarity,
+          isSecret: Boolean(seed.isSecret),
+          metricKind: seed.metricKind,
+          displayPriority: seed.displayPriority,
+          isFinancePrivate: Boolean(seed.isFinancePrivate),
         }),
       );
     }
@@ -70,7 +83,10 @@ export class JourneyAwardsService {
 
   listActiveTitles(audience: 'teacher' | 'student'): Promise<JourneyTitleEntity[]> {
     return this.titleRepo.find({
-      where: { audience, isActive: true },
+      where: [
+        { audience, isActive: true },
+        { audience: 'special', isActive: true },
+      ],
       order: { sortOrder: 'ASC', threshold: 'ASC' },
     });
   }
@@ -136,7 +152,7 @@ export class JourneyAwardsService {
   }
 
   /**
-   * Grant all active threshold titles with threshold <= metricValue.
+   * Grant active titles for one metric_kind with threshold <= metricValue.
    * Idempotent via unique (subject, title, period).
    */
   async syncThresholdAwards(params: {
@@ -145,11 +161,22 @@ export class JourneyAwardsService {
     audience: 'teacher' | 'student';
     periodKey: string;
     metricValue: number;
+    metricKind?: JourneyMetricKind;
   }): Promise<{ granted: JourneyAwardEntity[]; skipped: number }> {
     const titles = await this.listActiveTitles(params.audience);
-    const eligible = titles.filter(
-      (t) => t.threshold != null && t.threshold <= params.metricValue,
-    );
+    const eligible = titles.filter((t) => {
+      if (t.metricKind === 'manual_only') return false;
+      if (params.metricKind && t.metricKind !== params.metricKind) return false;
+      if (!params.metricKind) {
+        // Legacy callers without metricKind: only classic lesson/visit ladders.
+        const legacyKinds: JourneyMetricKind[] =
+          params.audience === 'teacher'
+            ? ['teacher_lessons']
+            : ['student_visits'];
+        if (!legacyKinds.includes(t.metricKind)) return false;
+      }
+      return t.threshold != null && t.threshold <= params.metricValue;
+    });
     if (eligible.length === 0) {
       return { granted: [], skipped: 0 };
     }
@@ -188,7 +215,6 @@ export class JourneyAwardsService {
         );
         granted.push(row);
       } catch {
-        // Unique race — treat as skip
         skipped += 1;
       }
     }
@@ -250,6 +276,13 @@ export class JourneyAwardsService {
     title?: string;
     description?: string | null;
     sortOrder?: number;
+    category?: JourneyTitleEntity['category'];
+    rarity?: JourneyTitleEntity['rarity'];
+    isSecret?: boolean;
+    metricKind?: JourneyMetricKind;
+    displayPriority?: number;
+    isFinancePrivate?: boolean;
+    iconKey?: string | null;
   }): Promise<JourneyTitleEntity> {
     const row = await this.findTitleByCode(params.code);
     if (params.threshold !== undefined) row.threshold = params.threshold;
@@ -257,6 +290,17 @@ export class JourneyAwardsService {
     if (params.title !== undefined) row.title = params.title.trim();
     if (params.description !== undefined) row.description = params.description;
     if (params.sortOrder !== undefined) row.sortOrder = params.sortOrder;
+    if (params.category !== undefined) row.category = params.category;
+    if (params.rarity !== undefined) row.rarity = params.rarity;
+    if (params.isSecret !== undefined) row.isSecret = params.isSecret;
+    if (params.metricKind !== undefined) row.metricKind = params.metricKind;
+    if (params.displayPriority !== undefined) {
+      row.displayPriority = params.displayPriority;
+    }
+    if (params.isFinancePrivate !== undefined) {
+      row.isFinancePrivate = params.isFinancePrivate;
+    }
+    if (params.iconKey !== undefined) row.iconKey = params.iconKey;
     return this.titleRepo.save(row);
   }
 
@@ -268,8 +312,30 @@ export class JourneyAwardsService {
     nextTitle: JourneyTitleEntity | null;
     remaining: number | null;
   } {
+    // Hero current/next uses the original lifetime ladder only (not filler thresholds).
+    const careerCodes = new Set([
+      'teacher_panda_novice',
+      'teacher_brush_tamer',
+      'teacher_dragon_trainer',
+      'teacher_bamboo_keeper',
+      'teacher_five_tones',
+      'teacher_sky_dragon',
+      'teacher_longhua_legend',
+      'student_first_step',
+      'student_bamboo_path',
+      'student_dragon_disciple',
+      'student_jade_sage',
+      'student_ascended_dragon',
+      'student_legend',
+    ]);
     const ordered = [...titles]
-      .filter((t) => t.threshold != null)
+      .filter(
+        (t) =>
+          t.threshold != null &&
+          careerCodes.has(t.code) &&
+          (t.metricKind === 'teacher_lessons' ||
+            t.metricKind === 'student_visits'),
+      )
       .sort((a, b) => (a.threshold ?? 0) - (b.threshold ?? 0));
     let current: JourneyTitleEntity | null = null;
     let next: JourneyTitleEntity | null = null;
@@ -284,7 +350,10 @@ export class JourneyAwardsService {
     return {
       currentTitle: current,
       nextTitle: next,
-      remaining: next?.threshold != null ? Math.max(0, next.threshold - metricValue) : null,
+      remaining:
+        next?.threshold != null
+          ? Math.max(0, next.threshold - metricValue)
+          : null,
     };
   }
 }

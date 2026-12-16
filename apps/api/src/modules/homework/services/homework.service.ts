@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   StreamableFile,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -67,6 +68,7 @@ import { AssessmentQuestionEntity } from '../../assessment/entities/assessment-q
 import { AssessmentReadingQuestionEntity } from '../../assessment/entities/assessment-reading-question.entity';
 import { AssessmentReadingTaskEntity } from '../../assessment/entities/assessment-reading-task.entity';
 import { HomeworkQuestionSnapshotVocabularyEntity } from '../entities/homework-question-snapshot-vocabulary.entity';
+import { JourneySyncService } from '../../journey/journey-sync.service';
 import { HomeworkNotifierService } from './homework-notifier.service';
 import { mapVocabularyDto } from '../../assessment/services/task-vocabulary.util';
 
@@ -152,7 +154,13 @@ export class HomeworkService {
     private readonly tutorStudentAccess: TutorStudentAccessService,
     private readonly scoring: AssessmentScoringService,
     private readonly notifier: HomeworkNotifierService,
+    @Optional() private readonly journeySync?: JourneySyncService,
   ) {}
+
+  private notifyJourneyHomework(studentId: string | null | undefined): void {
+    if (!studentId || !this.journeySync) return;
+    void this.journeySync.afterLearningProgress(studentId);
+  }
 
   async listForTeacher(user: JwtPayload) {
     const scope = await this.assertManagerOrAdmin(user);
@@ -708,6 +716,7 @@ export class HomeworkService {
         assignment.checkedByUserId = null;
       }
       await this.assignments.save(assignment);
+      this.notifyJourneyHomework(attempt.studentId);
 
       if (assignment.homework) {
         if (attempt.studentId) {
@@ -2696,6 +2705,7 @@ export class HomeworkService {
     freshAssignment.submittedAt =
       freshAssignment.submittedAt ?? attempt.submittedAt ?? now;
     await this.assignments.save(freshAssignment);
+    this.notifyJourneyHomework(attempt.studentId);
 
     if (attempt.studentId) {
       const learner = await this.students.findOne({ where: { id: attempt.studentId } });

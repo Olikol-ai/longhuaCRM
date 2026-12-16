@@ -12,9 +12,14 @@ import { TeachersService } from '../teachers/teachers.service';
 import { StudentEntity } from '../students/entities/student.entity';
 import { JourneyAwardsService } from './journey-awards.service';
 import { JourneyBackfillService } from './journey-backfill.service';
+import { JOURNEY_CATEGORY_META } from './journey-catalog';
 import { JourneyMetricsService } from './journey-metrics.service';
+import { JourneyNotifyService } from './journey-notify.service';
 import { JourneySyncService } from './journey-sync.service';
-import { JourneyTitleEntity } from './entities';
+import {
+  JourneyOfficeVisitEntity,
+  JourneyTitleEntity,
+} from './entities';
 
 @Injectable()
 export class JourneyService {
@@ -23,11 +28,14 @@ export class JourneyService {
     private readonly awards: JourneyAwardsService,
     private readonly sync: JourneySyncService,
     private readonly backfill: JourneyBackfillService,
+    private readonly notify: JourneyNotifyService,
     private readonly teachersService: TeachersService,
     @InjectRepository(TeacherEntity)
     private readonly teacherRepo: Repository<TeacherEntity>,
     @InjectRepository(StudentEntity)
     private readonly studentRepo: Repository<StudentEntity>,
+    @InjectRepository(JourneyOfficeVisitEntity)
+    private readonly officeVisitRepo: Repository<JourneyOfficeVisitEntity>,
   ) {}
 
   private async resolveTeacherId(actor: JwtPayload, teacherId?: string): Promise<string> {
@@ -74,8 +82,30 @@ export class JourneyService {
     return self.id;
   }
 
-  private serializeTitle(title: JourneyTitleEntity | null) {
+  private serializeTitle(
+    title: JourneyTitleEntity | null,
+    opts?: { maskSecret?: boolean; includeFinance?: boolean },
+  ) {
     if (!title) return null;
+    if (title.isFinancePrivate && opts?.includeFinance === false) {
+      return null;
+    }
+    if (opts?.maskSecret) {
+      return {
+        code: title.code,
+        title: '???',
+        description: 'Секретное достижение. Условие откроется после получения.',
+        threshold: null,
+        iconKey: 'panda',
+        sortOrder: title.sortOrder,
+        category: title.category || 'secret',
+        rarity: title.rarity || 'common',
+        isSecret: true,
+        metricKind: title.metricKind,
+        displayPriority: title.displayPriority ?? 0,
+        isFinancePrivate: Boolean(title.isFinancePrivate),
+      };
+    }
     return {
       code: title.code,
       title: title.title,
@@ -83,7 +113,58 @@ export class JourneyService {
       threshold: title.threshold,
       iconKey: title.iconKey,
       sortOrder: title.sortOrder,
+      category: title.category || 'teachers',
+      rarity: title.rarity || 'common',
+      isSecret: Boolean(title.isSecret),
+      metricKind: title.metricKind,
+      displayPriority: title.displayPriority ?? 0,
+      isFinancePrivate: Boolean(title.isFinancePrivate),
     };
+  }
+
+  private unitForMetric(kind: string | undefined, audience: 'teacher' | 'student') {
+    switch (kind) {
+      case 'teacher_lessons':
+        return 'занятий';
+      case 'student_visits':
+        return 'посещений';
+      case 'package_count':
+      case 'package_first_4':
+      case 'package_first_8':
+      case 'package_first_12':
+        return 'покупок';
+      case 'topup_streak':
+        return 'пополнений подряд';
+      case 'unique_students':
+      case 'student_rebuy':
+        return 'учеников';
+      case 'payout_byn':
+        return 'BYN';
+      case 'student_tenure_months':
+      case 'teacher_tenure_months':
+        return 'мес.';
+      case 'exam_passes':
+      case 'exam_score_ge_70':
+      case 'exam_failed':
+      case 'exam_perfect':
+      case 'exam_perfect_count':
+        return 'контрольных';
+      case 'homework_done':
+      case 'homework_streak':
+        return 'заданий';
+      case 'student_paws':
+        return 'условий';
+      case 'timely_cancels':
+        return 'отмен';
+      case 'reschedule_count':
+        return 'переносов';
+      case 'teacher_lesson_day_streak':
+        return 'дней подряд';
+      case 'office_visits':
+        return 'визитов';
+      default:
+        return audience === 'teacher' ? 'занятий' : 'посещений';
+    }
   }
 
   /**
@@ -102,51 +183,52 @@ export class JourneyService {
       title?: JourneyTitleEntity | null;
     }>;
     metricValue: number;
+    metricsByKind?: Partial<Record<string, number>>;
+    includeFinance?: boolean;
   }) {
-    const category =
-      params.audience === 'teacher'
-        ? {
-            id: 'teaching',
-            name: 'Преподавание',
-            description: 'Карьерные звания за все проведённые занятия',
-          }
-        : {
-            id: 'attendance',
-            name: 'Посещаемость',
-            description: 'Звания за все подтверждённые посещения',
-          };
-
     const awardByCode = new Map(
       params.lifetimeAwards.map((award) => [award.titleCode, award]),
     );
-    const unit = params.audience === 'teacher' ? 'занятий' : 'посещений';
+    const includeFinance = params.includeFinance !== false;
 
-    const achievements = params.titles.map((title) => {
+    const visibleTitles = params.titles.filter((title) => {
+      if (title.isFinancePrivate && !includeFinance) return false;
+      return true;
+    });
+
+    const achievements = visibleTitles.map((title) => {
       const award = awardByCode.get(title.code);
       const earned = Boolean(award);
+      const secretLocked = Boolean(title.isSecret) && !earned;
       const target = title.threshold;
+      const currentMetric =
+        params.metricsByKind?.[title.metricKind] ??
+        (title.metricKind === 'teacher_lessons' ||
+        title.metricKind === 'student_visits'
+          ? params.metricValue
+          : award?.metricValue ?? 0);
       let progress: {
         current: number;
         target: number;
         percent: number;
         unit: string;
       } | null = null;
-      if (target != null) {
-        const rawPct = Math.round(
-          (params.metricValue / Math.max(target, 1)) * 100,
-        );
+      if (target != null && !secretLocked) {
+        const rawPct = Math.round((currentMetric / Math.max(target, 1)) * 100);
         progress = {
-          current: params.metricValue,
+          current: currentMetric,
           target,
           percent: earned ? 100 : Math.min(100, Math.max(0, rawPct)),
-          unit,
+          unit: this.unitForMetric(title.metricKind, params.audience),
         };
       }
       return {
         code: title.code,
-        categoryId: category.id,
+        categoryId: title.category || 'teachers',
+        rarity: title.rarity || 'common',
+        isSecret: Boolean(title.isSecret),
         status: earned ? ('earned' as const) : ('locked' as const),
-        title: this.serializeTitle(title),
+        title: this.serializeTitle(title, { maskSecret: secretLocked }),
         awardedAt: award?.awardedAt ?? null,
         awardId: award?.id ?? null,
         source: award?.source ?? null,
@@ -159,6 +241,28 @@ export class JourneyService {
       .length;
     const total = achievements.length;
     const percent = total ? Math.round((earnedCount / total) * 100) : 0;
+
+    const categoryIds = [
+      ...new Set(achievements.map((row) => row.categoryId)),
+    ];
+    const categories = categoryIds.map((id) => {
+      const meta = JOURNEY_CATEGORY_META[id as keyof typeof JOURNEY_CATEGORY_META] || {
+        id,
+        name: id,
+        description: '',
+      };
+      const rows = achievements.filter((a) => a.categoryId === id);
+      const earned = rows.filter((a) => a.status === 'earned').length;
+      const catTotal = rows.length;
+      return {
+        id: meta.id,
+        name: meta.name,
+        description: meta.description,
+        earned,
+        total: catTotal,
+        percent: catTotal ? Math.round((earned / catTotal) * 100) : 0,
+      };
+    });
 
     const recentAwards = [...params.lifetimeAwards]
       .sort(
@@ -182,14 +286,7 @@ export class JourneyService {
 
     return {
       summary: { earned: earnedCount, total, percent },
-      categories: [
-        {
-          ...category,
-          earned: earnedCount,
-          total,
-          percent,
-        },
-      ],
+      categories,
       achievements,
       recentAwards,
     };
@@ -227,52 +324,81 @@ export class JourneyService {
     });
     // Informational only — career progress is lifetime, not monthly.
     const months = await this.metrics.listTeacherCompletedMonths(id);
+    const role = normalizeRole(actor.role);
+    const selfTeacher =
+      role === 'teacher'
+        ? await this.teacherRepo.findOne({ where: { userId: actor.sub } })
+        : null;
+    const includeFinance =
+      role === 'admin' || (role === 'teacher' && selfTeacher?.id === id);
+    const teacherRow = await this.teacherRepo.findOne({ where: { id } });
+    const metricsByKind = await this.metrics.resolveAllMetricsForTitles(
+      'teacher',
+      id,
+      titles,
+      teacherRow?.userId,
+    );
+    const streaks = await this.metrics.listStreaksForSubject('teacher', id);
+    const earnedCodes = new Set(careerAwards.map((a) => a.titleCode));
 
     const collection = this.buildCollection({
       audience: 'teacher',
       titles,
       lifetimeAwards: careerAwards,
       metricValue,
+      metricsByKind,
+      includeFinance,
     });
 
+    const serOpts = { includeFinance };
     return {
       subjectType: 'teacher' as const,
       subjectId: id,
       periodKey,
       metricValue,
       metricLabel: 'проведённых занятий за всё время',
-      currentTitle: this.serializeTitle(progress.currentTitle),
-      nextTitle: this.serializeTitle(progress.nextTitle),
+      currentTitle: this.serializeTitle(progress.currentTitle, serOpts),
+      nextTitle: this.serializeTitle(progress.nextTitle, serOpts),
       remaining: progress.remaining,
-      titles: titles.map((t) => this.serializeTitle(t)),
+      titles: titles
+        .map((t) =>
+          this.serializeTitle(t, {
+            ...serOpts,
+            maskSecret: Boolean(t.isSecret) && !earnedCodes.has(t.code),
+          }),
+        )
+        .filter(Boolean),
       ...collection,
+      streaks,
       periodAwards: careerAwards.map((a) => ({
         id: a.id,
         titleCode: a.titleCode,
-        title: a.title ? this.serializeTitle(a.title) : null,
+        title: a.title ? this.serializeTitle(a.title, serOpts) : null,
         periodKey: a.periodKey,
         source: a.source,
         metricValue: a.metricValue,
         awardedAt: a.awardedAt,
         reason: a.reason,
       })),
-      awards: allAwards.map((a) => ({
-        id: a.id,
-        titleCode: a.titleCode,
-        title: a.title ? this.serializeTitle(a.title) : null,
-        periodKey: a.periodKey,
-        source: a.source,
-        metricValue: a.metricValue,
-        awardedAt: a.awardedAt,
-        reason: a.reason,
-      })),
+      awards: allAwards
+        .filter((a) => includeFinance || !a.title?.isFinancePrivate)
+        .map((a) => ({
+          id: a.id,
+          titleCode: a.titleCode,
+          title: a.title ? this.serializeTitle(a.title, serOpts) : null,
+          periodKey: a.periodKey,
+          source: a.source,
+          metricValue: a.metricValue,
+          awardedAt: a.awardedAt,
+          reason: a.reason,
+        })),
       historyMonths: months,
       congratulations: unacked
         .filter((a) => a.periodKey === periodKey)
         .map((a) => ({
           id: a.id,
           titleCode: a.titleCode,
-          title: a.title ? this.serializeTitle(a.title) : null,
+          title: a.title ? this.serializeTitle(a.title, serOpts) : null,
           periodKey: a.periodKey,
           metricValue: a.metricValue,
           awardedAt: a.awardedAt,
@@ -297,48 +423,78 @@ export class JourneyService {
     const lifetimeAwards = allAwards.filter(
       (a) => a.periodKey === this.metrics.studentPeriodKey(),
     );
+    const role = normalizeRole(actor.role);
+    const selfStudent =
+      role === 'student'
+        ? await this.studentRepo.findOne({ where: { userId: actor.sub } })
+        : null;
+    const includeFinance =
+      role === 'admin' || (role === 'student' && selfStudent?.id === id);
+    const studentRow = await this.studentRepo.findOne({ where: { id } });
+    const metricsByKind = await this.metrics.resolveAllMetricsForTitles(
+      'student',
+      id,
+      titles,
+      studentRow?.userId,
+    );
+    const streaks = await this.metrics.listStreaksForSubject('student', id);
+    const earnedCodes = new Set(lifetimeAwards.map((a) => a.titleCode));
+
     const collection = this.buildCollection({
       audience: 'student',
       titles,
       lifetimeAwards,
       metricValue,
+      metricsByKind,
+      includeFinance,
     });
 
+    const serOpts = { includeFinance };
     return {
       subjectType: 'student' as const,
       subjectId: id,
       periodKey: this.metrics.studentPeriodKey(),
       metricValue,
       metricLabel: 'посещённых занятий за всё время',
-      currentTitle: this.serializeTitle(progress.currentTitle),
-      nextTitle: this.serializeTitle(progress.nextTitle),
+      currentTitle: this.serializeTitle(progress.currentTitle, serOpts),
+      nextTitle: this.serializeTitle(progress.nextTitle, serOpts),
       remaining: progress.remaining,
-      titles: titles.map((t) => this.serializeTitle(t)),
+      titles: titles
+        .map((t) =>
+          this.serializeTitle(t, {
+            ...serOpts,
+            maskSecret: Boolean(t.isSecret) && !earnedCodes.has(t.code),
+          }),
+        )
+        .filter(Boolean),
       ...collection,
+      streaks,
       periodAwards: lifetimeAwards.map((a) => ({
         id: a.id,
         titleCode: a.titleCode,
-        title: a.title ? this.serializeTitle(a.title) : null,
+        title: a.title ? this.serializeTitle(a.title, serOpts) : null,
         periodKey: a.periodKey,
         source: a.source,
         metricValue: a.metricValue,
         awardedAt: a.awardedAt,
         reason: a.reason,
       })),
-      awards: allAwards.map((a) => ({
-        id: a.id,
-        titleCode: a.titleCode,
-        title: a.title ? this.serializeTitle(a.title) : null,
-        periodKey: a.periodKey,
-        source: a.source,
-        metricValue: a.metricValue,
-        awardedAt: a.awardedAt,
-        reason: a.reason,
-      })),
+      awards: allAwards
+        .filter((a) => includeFinance || !a.title?.isFinancePrivate)
+        .map((a) => ({
+          id: a.id,
+          titleCode: a.titleCode,
+          title: a.title ? this.serializeTitle(a.title, serOpts) : null,
+          periodKey: a.periodKey,
+          source: a.source,
+          metricValue: a.metricValue,
+          awardedAt: a.awardedAt,
+          reason: a.reason,
+        })),
       congratulations: unacked.map((a) => ({
         id: a.id,
         titleCode: a.titleCode,
-        title: a.title ? this.serializeTitle(a.title) : null,
+        title: a.title ? this.serializeTitle(a.title, serOpts) : null,
         periodKey: a.periodKey,
         metricValue: a.metricValue,
         awardedAt: a.awardedAt,
@@ -437,7 +593,7 @@ export class JourneyService {
     };
   }
 
-  grantManual(
+  async grantManual(
     actor: JwtPayload,
     body: {
       subjectType: 'teacher' | 'student';
@@ -448,10 +604,13 @@ export class JourneyService {
       reason: string;
     },
   ) {
-    return this.awards.grantManual({
+    const award = await this.awards.grantManual({
       ...body,
       awardedByUserId: actor.sub,
     });
+    await this.notify.enqueueAwards([award.id]);
+    void this.notify.processPending().catch(() => undefined);
+    return award;
   }
 
   listTitles() {
@@ -466,6 +625,13 @@ export class JourneyService {
       title?: string;
       description?: string | null;
       sortOrder?: number;
+      category?: JourneyTitleEntity['category'];
+      rarity?: JourneyTitleEntity['rarity'];
+      isSecret?: boolean;
+      metricKind?: JourneyTitleEntity['metricKind'];
+      displayPriority?: number;
+      isFinancePrivate?: boolean;
+      iconKey?: string | null;
     },
   ) {
     return this.awards.updateTitle({ code, ...body });
@@ -473,6 +639,38 @@ export class JourneyService {
 
   runBackfill(dryRun: boolean) {
     return this.backfill.run({ dryRun });
+  }
+
+  async recordOfficeVisit(
+    actor: JwtPayload,
+    body: { userId: string; visitedAt?: string; comment?: string | null },
+  ) {
+    const visitedAt = body.visitedAt ? new Date(body.visitedAt) : new Date();
+    const row = await this.officeVisitRepo.save(
+      this.officeVisitRepo.create({
+        userId: body.userId,
+        visitedAt,
+        confirmedByUserId: actor.sub,
+        comment: body.comment?.trim() || null,
+      }),
+    );
+    await this.sync.syncOfficeVisitsForUser(body.userId);
+    return row;
+  }
+
+  listOfficeVisits(limit = 50) {
+    return this.officeVisitRepo.find({
+      order: { visitedAt: 'DESC' },
+      take: Math.min(200, Math.max(1, limit)),
+    });
+  }
+
+  listOutbox(limit = 50) {
+    return this.notify.listOutbox(limit);
+  }
+
+  processOutbox(limit = 20) {
+    return this.notify.processPending(limit);
   }
 
   /** Exposed for LessonsService hook */

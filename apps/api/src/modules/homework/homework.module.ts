@@ -1,6 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AssessmentModule } from '../assessment/assessment.module';
+import { JourneyModule } from '../journey/journey.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { StudentEntity } from '../students/entities/student.entity';
 import { TeacherEntity } from '../teachers/entities/teacher.entity';
@@ -43,6 +44,7 @@ import { DomainAccessModule } from '../../common/access/domain-access.module';
     DomainAccessModule,
     NotificationsModule,
     TelegramModule,
+    forwardRef(() => JourneyModule),
   ],
   controllers: [HomeworkController],
   providers: [HomeworkService, HomeworkNotifierService],

@@ -2,8 +2,16 @@ import { Badge, Card } from '@/design-system';
 import { JourneyMedal } from '@/design-system/domain/JourneyMedal';
 import { cn } from '@/lib/utils';
 
+const RARITY_LABEL = {
+  common: 'Обычное',
+  rare: 'Редкое',
+  epic: 'Эпическое',
+  legendary: 'Легендарное',
+};
+
 /**
  * WoW-inspired achievement card: earned (full color) or locked (muted medal).
+ * Secret locked titles show ??? placeholder from API.
  */
 export function JourneyAchievementCard({
   achievement,
@@ -12,7 +20,9 @@ export function JourneyAchievementCard({
 }) {
   const title = achievement?.title;
   const earned = achievement?.status === 'earned';
+  const secretLocked = Boolean(achievement?.isSecret) && !earned;
   const progress = achievement?.progress;
+  const rarity = title?.rarity || achievement?.rarity || 'common';
   const when = achievement?.awardedAt
     ? new Date(achievement.awardedAt).toLocaleString('ru-RU', {
         timeZone: 'Europe/Moscow',
@@ -30,11 +40,14 @@ export function JourneyAchievementCard({
     <Card
       data-testid={`journey-achievement-${achievement?.code || 'unknown'}`}
       data-status={earned ? 'earned' : 'locked'}
+      data-rarity={rarity}
+      data-secret={secretLocked ? 'true' : 'false'}
       className={cn(
         'journey-achievement-card relative overflow-hidden border p-3 sm:p-4 transition-colors',
         earned
           ? 'border-[color-mix(in_srgb,var(--journey-gold)_55%,var(--border))] bg-[color-mix(in_srgb,var(--journey-jade)_10%,var(--card))] shadow-sm'
           : 'border-border/70 bg-muted/30',
+        secretLocked && 'border-dashed',
         highlight && 'ring-2 ring-[var(--journey-gold)]',
         'hover:border-[color-mix(in_srgb,var(--journey-gold)_40%,var(--border))]',
         className,
@@ -44,6 +57,7 @@ export function JourneyAchievementCard({
         <JourneyMedal
           iconKey={title?.iconKey}
           threshold={title?.threshold}
+          rarity={rarity}
           earned={earned}
           size="md"
         />
@@ -58,6 +72,7 @@ export function JourneyAchievementCard({
             ) : (
               <Badge variant="outline">Не получено</Badge>
             )}
+            <Badge variant="secondary">{RARITY_LABEL[rarity] || rarity}</Badge>
             {achievement?.source === 'manual' ? (
               <Badge variant="secondary">Особая</Badge>
             ) : null}
@@ -69,7 +84,7 @@ export function JourneyAchievementCard({
             </p>
           ) : null}
 
-          {progress ? (
+          {progress && !secretLocked ? (
             <div className="space-y-1 pt-1">
               <div className="flex justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                 <span>

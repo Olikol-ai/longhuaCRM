@@ -31,13 +31,39 @@ const TONE = {
   },
 };
 
+/** Rarity rim overrides threshold metal when provided (not colour-only). */
+const RARITY = {
+  common: {
+    ring: 'from-[#d7d2c8] via-[#9a9488] to-[#4a453c]',
+    glow: 'shadow-[0_2px_8px_rgba(74,69,60,0.28)]',
+    etch: 'ring-1 ring-inset ring-white/20',
+  },
+  rare: {
+    ring: 'from-[#c8e7ff] via-[#3b82c4] to-[#1e3a5f]',
+    glow: 'shadow-[0_3px_12px_rgba(59,130,196,0.42)]',
+    etch: 'ring-1 ring-inset ring-sky-200/40',
+  },
+  epic: {
+    ring: 'from-[#e9d5ff] via-[#7c3aed] to-[#3b0764]',
+    glow: 'shadow-[0_4px_16px_rgba(124,58,237,0.48)]',
+    etch: 'ring-2 ring-inset ring-violet-200/35',
+  },
+  legendary: {
+    ring: 'from-[#fff7d6] via-[#d4af37] to-[#7a3b0a]',
+    glow: 'shadow-[0_5px_20px_rgba(212,175,55,0.55)]',
+    etch: 'ring-2 ring-inset ring-amber-100/50',
+  },
+};
+
 /**
  * Circular metal-framed achievement medal.
  * Image is clipped to a perfect circle; metal rim never overflows the medal.
+ * Rarity changes rim metal + etch + glow intensity (not colour-only).
  */
 export function JourneyMedal({
   iconKey,
   threshold = null,
+  rarity = null,
   earned = true,
   size = 'md',
   className,
@@ -45,7 +71,12 @@ export function JourneyMedal({
 }) {
   const [src, setSrc] = useState(() => journeyIconSrc(iconKey));
   const [stage, setStage] = useState(0);
+  const rarityKey = String(rarity || '').toLowerCase();
+  const rarityStyle = RARITY[rarityKey] || null;
   const tone = TONE[journeyMedalTone(threshold)] || TONE.silver;
+  const ring = rarityStyle?.ring || tone.ring;
+  const glow = rarityStyle?.glow || tone.glow;
+  const inset = tone.inset;
 
   useEffect(() => {
     setSrc(journeyIconSrc(iconKey));
@@ -69,15 +100,16 @@ export function JourneyMedal({
       className={cn(
         'journey-medal relative shrink-0 aspect-square rounded-full p-[3px]',
         'bg-gradient-to-br',
-        tone.ring,
-        tone.inset,
-        earned ? tone.glow : 'opacity-95',
+        ring,
+        inset,
+        earned ? glow : 'opacity-95',
         SIZE[size] || SIZE.md,
         className,
       )}
       data-testid="journey-medal"
       data-earned={earned ? 'true' : 'false'}
       data-tone={journeyMedalTone(threshold)}
+      data-rarity={rarityKey || 'common'}
       aria-hidden={alt ? undefined : true}
     >
       <div
@@ -85,6 +117,7 @@ export function JourneyMedal({
           'relative h-full w-full rounded-full overflow-hidden',
           'ring-1 ring-inset ring-black/30',
           'bg-[hsl(30_14%_10%)]',
+          rarityStyle?.etch,
         )}
       >
         <div

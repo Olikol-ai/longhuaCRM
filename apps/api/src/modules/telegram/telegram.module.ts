@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
+import { JourneyModule } from '../journey/journey.module';
 import { LessonConfirmationsModule } from '../lesson-confirmations/lesson-confirmations.module';
 import { SettingsModule } from '../settings/settings.module';
 import { LessonEntity } from '../lessons/entities/lesson.entity';
@@ -31,6 +32,7 @@ import { TelegramWebhookLifecycleService } from './telegram-webhook.lifecycle';
     UsersModule,
     AuditModule,
     forwardRef(() => AuthModule),
+    forwardRef(() => JourneyModule),
     TypeOrmModule.forFeature([
       StudentEntity,
       TeacherEntity,

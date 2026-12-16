@@ -1,16 +1,20 @@
 import {
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
   BadRequestException,
+  forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'crypto';
 import { Repository } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
+import { JourneyNotifyService } from '../journey/journey-notify.service';
 import { StudentEntity } from '../students/entities/student.entity';
 import { TeacherEntity } from '../teachers/entities/teacher.entity';
 import { UsersRepository } from '../users/users.repository';
@@ -33,6 +37,9 @@ export class TelegramLinkService {
     private readonly studentRepo: Repository<StudentEntity>,
     @InjectRepository(TeacherEntity)
     private readonly teacherRepo: Repository<TeacherEntity>,
+    @Optional()
+    @Inject(forwardRef(() => JourneyNotifyService))
+    private readonly journeyNotify?: JourneyNotifyService,
   ) {}
 
   async createLink(userId: string): Promise<{ link: string; expiresAt: string }> {
@@ -159,6 +166,22 @@ export class TelegramLinkService {
       entityId: row.id,
       summary: `Telegram linked: @${telegramUsername ?? telegramId}`,
     });
+
+    if (this.journeyNotify) {
+      void this.journeyNotify
+        .requeueSkippedForUser(row.id)
+        .then((n) => {
+          if (n > 0) {
+            return this.journeyNotify?.processPending();
+          }
+          return undefined;
+        })
+        .catch((err) => {
+          this.logger.warn(
+            `Journey outbox requeue failed: ${(err as Error).message}`,
+          );
+        });
+    }
 
     return true;
   }

@@ -102,6 +102,7 @@ export default function JourneyPageShell({
   const [error, setError] = useState('');
   const [data, setData] = useState(null);
   const [categoryId, setCategoryId] = useState('all');
+  const [rarityFilter, setRarityFilter] = useState('all');
 
   const load = async () => {
     setLoading(true);
@@ -139,9 +140,17 @@ export default function JourneyPageShell({
   };
 
   const filtered = useMemo(() => {
-    if (categoryId === 'all') return achievements;
-    return achievements.filter((row) => row.categoryId === categoryId);
-  }, [achievements, categoryId]);
+    let rows = achievements;
+    if (categoryId !== 'all') {
+      rows = rows.filter((row) => row.categoryId === categoryId);
+    }
+    if (rarityFilter !== 'all') {
+      rows = rows.filter(
+        (row) => (row.rarity || row.title?.rarity || 'common') === rarityFilter,
+      );
+    }
+    return rows;
+  }, [achievements, categoryId, rarityFilter]);
 
   const topAchievement = useMemo(
     () => pickHighestEarnedAchievement(achievements),
@@ -256,26 +265,47 @@ export default function JourneyPageShell({
               Все доступные награды — полученные и ещё впереди.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              intent={categoryId === 'all' ? 'primary' : 'outline'}
-              onClick={() => setCategoryId('all')}
-            >
-              Все
-            </Button>
-            {categories.map((cat) => (
+          <div className="flex flex-col items-stretch sm:items-end gap-2">
+            <div className="flex flex-wrap gap-2 justify-end">
               <Button
-                key={cat.id}
                 type="button"
                 size="sm"
-                intent={categoryId === cat.id ? 'primary' : 'outline'}
-                onClick={() => setCategoryId(cat.id)}
+                intent={categoryId === 'all' ? 'primary' : 'outline'}
+                onClick={() => setCategoryId('all')}
               >
-                {cat.name}
+                Все
               </Button>
-            ))}
+              {categories.map((cat) => (
+                <Button
+                  key={cat.id}
+                  type="button"
+                  size="sm"
+                  intent={categoryId === cat.id ? 'primary' : 'outline'}
+                  onClick={() => setCategoryId(cat.id)}
+                >
+                  {cat.name}
+                </Button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2 justify-end" data-testid="journey-rarity-filter">
+              {[
+                ['all', 'Любая редкость'],
+                ['common', 'Обычные'],
+                ['rare', 'Редкие'],
+                ['epic', 'Эпические'],
+                ['legendary', 'Легендарные'],
+              ].map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  intent={rarityFilter === value ? 'primary' : 'outline'}
+                  onClick={() => setRarityFilter(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
           </div>
         </div>
 

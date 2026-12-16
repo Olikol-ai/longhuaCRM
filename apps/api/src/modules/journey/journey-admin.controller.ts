@@ -14,6 +14,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { JwtPayload } from '../auth/auth.service';
 import { ManualAwardDto } from './dto/manual-award.dto';
+import { CreateOfficeVisitDto } from './dto/office-visit.dto';
 import { UpdateJourneyTitleDto } from './dto/update-journey-title.dto';
 import { JourneyService } from './journey.service';
 
@@ -61,5 +62,33 @@ export class JourneyAdminController {
       dryRun === '1' ||
       dryRun === 'true';
     return this.journey.runBackfill(isDry);
+  }
+
+  @Post('office-visits')
+  createOfficeVisit(
+    @CurrentUser() user: JwtPayload,
+    @Body() body: CreateOfficeVisitDto,
+  ) {
+    return this.journey.recordOfficeVisit(user, body);
+  }
+
+  @Get('office-visits')
+  listOfficeVisits(@Query('limit') limit?: string) {
+    const n = limit ? Number(limit) : 50;
+    return this.journey.listOfficeVisits(Number.isFinite(n) ? n : 50);
+  }
+
+  @Get('outbox')
+  listOutbox(@Query('limit') limit?: string) {
+    const n = limit ? Number(limit) : 50;
+    return this.journey.listOutbox(Number.isFinite(n) ? n : 50);
+  }
+
+  @Post('outbox/process')
+  processOutbox(@Query('limit') limit?: string) {
+    const n = limit ? Number(limit) : 20;
+    return this.journey.processOutbox(Number.isFinite(n) ? n : 20).then(
+      (processed) => ({ processed }),
+    );
   }
 }

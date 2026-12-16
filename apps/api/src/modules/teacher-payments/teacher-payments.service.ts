@@ -3,12 +3,14 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, EntityManager, FindOptionsWhere, In, Repository } from 'typeorm';
 import { filterToEntityWhere } from '../../common/utils/api-record.util';
 import { JwtPayload } from '../auth/auth.service';
 import { TeacherAccessService } from '../../common/access/teacher-access.service';
+import { JourneySyncService } from '../journey/journey-sync.service';
 import { LessonEntity } from '../lessons/entities/lesson.entity';
 import { TeacherEntity } from '../teachers/entities/teacher.entity';
 import { UserEntity } from '../users/entities/user.entity';
@@ -57,6 +59,7 @@ export class TeacherPaymentsService {
     private readonly lessonRepo: Repository<LessonEntity>,
     @InjectRepository(TeacherMonthlyPayoutEntity)
     private readonly monthlyPayoutRepo: Repository<TeacherMonthlyPayoutEntity>,
+    @Optional() private readonly journeySync?: JourneySyncService,
   ) {}
 
   findAll(): Promise<TeacherPaymentEntity[]> {
@@ -362,7 +365,7 @@ export class TeacherPaymentsService {
         ? Math.round(Number(amountOverride) * 100) / 100
         : row.amount;
 
-    return this.monthlyPayoutRepo.save(
+    const payout = await this.monthlyPayoutRepo.save(
       this.monthlyPayoutRepo.create({
         teacherId,
         month,
@@ -371,6 +374,8 @@ export class TeacherPaymentsService {
         paidAt: new Date(),
       }),
     );
+    void this.journeySync?.afterTeacherPayoutPaid(teacherId);
+    return payout;
   }
 
   async createForCompletedLesson(

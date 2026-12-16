@@ -62,4 +62,21 @@ export const journey = {
     const q = dryRun ? 'true' : 'false';
     return journeyFetch(`/journey/admin/backfill?dryRun=${q}`, { method: 'POST' });
   },
+  createOfficeVisit(payload) {
+    return journeyFetch('/journey/admin/office-visits', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  listOfficeVisits(limit = 50) {
+    return journeyFetch(`/journey/admin/office-visits?limit=${limit}`);
+  },
+  listOutbox(limit = 50) {
+    return journeyFetch(`/journey/admin/outbox?limit=${limit}`);
+  },
+  processOutbox(limit = 20) {
+    return journeyFetch(`/journey/admin/outbox/process?limit=${limit}`, {
+      method: 'POST',
+    });
+  },
 };

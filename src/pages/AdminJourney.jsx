@@ -155,7 +155,18 @@ export default function AdminJourney() {
     threshold: '',
     isActive: true,
     sortOrder: '',
+    category: 'teachers',
+    rarity: 'common',
+    isSecret: false,
+    displayPriority: '',
+    isFinancePrivate: false,
   });
+
+  const [officeUserId, setOfficeUserId] = useState('');
+  const [officeComment, setOfficeComment] = useState('');
+  const [officeBusy, setOfficeBusy] = useState(false);
+  const [outbox, setOutbox] = useState([]);
+  const [outboxBusy, setOutboxBusy] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -196,6 +207,12 @@ export default function AdminJourney() {
       threshold: row.threshold == null ? '' : String(row.threshold),
       isActive: row.isActive !== false,
       sortOrder: row.sortOrder == null ? '' : String(row.sortOrder),
+      category: row.category || 'teachers',
+      rarity: row.rarity || 'common',
+      isSecret: Boolean(row.isSecret),
+      displayPriority:
+        row.displayPriority == null ? '' : String(row.displayPriority),
+      isFinancePrivate: Boolean(row.isFinancePrivate),
     });
   }, [editCode, catalog]);
 
@@ -336,6 +353,19 @@ export default function AdminJourney() {
       }
       payload.sortOrder = s;
     }
+    payload.category = editForm.category;
+    payload.rarity = editForm.rarity;
+    payload.isSecret = Boolean(editForm.isSecret);
+    payload.isFinancePrivate = Boolean(editForm.isFinancePrivate);
+    const prioRaw = String(editForm.displayPriority || '').trim();
+    if (prioRaw !== '') {
+      const p = Number(prioRaw);
+      if (!Number.isInteger(p)) {
+        setFormError('Приоритет отображения — целое число.');
+        return;
+      }
+      payload.displayPriority = p;
+    }
     setEditBusy(true);
     try {
       await api.journey.updateTitle(editCode, payload);
@@ -345,6 +375,53 @@ export default function AdminJourney() {
       setFormError(err?.message || 'Не удалось сохранить достижение');
     } finally {
       setEditBusy(false);
+    }
+  };
+
+  const recordOfficeVisit = async () => {
+    setFormError('');
+    setBackfillMsg('');
+    if (!officeUserId.trim()) {
+      setFormError('Укажите userId для визита в офис.');
+      return;
+    }
+    setOfficeBusy(true);
+    try {
+      await api.journey.createOfficeVisit({
+        userId: officeUserId.trim(),
+        comment: officeComment.trim() || undefined,
+      });
+      setBackfillMsg('Визит в офис записан.');
+      setOfficeComment('');
+    } catch (err) {
+      setFormError(err?.message || 'Не удалось записать визит');
+    } finally {
+      setOfficeBusy(false);
+    }
+  };
+
+  const loadOutbox = async () => {
+    setOutboxBusy(true);
+    try {
+      const rows = await api.journey.listOutbox(40);
+      setOutbox(Array.isArray(rows) ? rows : []);
+    } catch (err) {
+      setFormError(err?.message || 'Не удалось загрузить outbox');
+    } finally {
+      setOutboxBusy(false);
+    }
+  };
+
+  const flushOutbox = async () => {
+    setOutboxBusy(true);
+    try {
+      const res = await api.journey.processOutbox(20);
+      setBackfillMsg(`Outbox обработан: ${res?.processed ?? 0}`);
+      await loadOutbox();
+    } catch (err) {
+      setFormError(err?.message || 'Не удалось обработать outbox');
+    } finally {
+      setOutboxBusy(false);
     }
   };
 
@@ -633,6 +710,73 @@ export default function AdminJourney() {
             </div>
           </div>
 
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-3">
+              <FieldLabel htmlFor="edit-category">Категория</FieldLabel>
+              <Select
+                value={editForm.category}
+                onValueChange={(value) =>
+                  setEditForm((s) => ({ ...s, category: value }))
+                }
+              >
+                <SelectTrigger id="edit-category">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {[
+                    'students',
+                    'teachers',
+                    'streaks',
+                    'packages',
+                    'finance',
+                    'life',
+                    'special',
+                    'secret',
+                  ].map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-3">
+              <FieldLabel htmlFor="edit-rarity">Редкость</FieldLabel>
+              <Select
+                value={editForm.rarity}
+                onValueChange={(value) =>
+                  setEditForm((s) => ({ ...s, rarity: value }))
+                }
+              >
+                <SelectTrigger id="edit-rarity">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {['common', 'rare', 'epic', 'legendary'].map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {r}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <FieldLabel htmlFor="edit-priority">Приоритет отображения</FieldLabel>
+            <NumberInput
+              id="edit-priority"
+              step={1}
+              value={editForm.displayPriority}
+              onChange={(e) =>
+                setEditForm((s) => ({
+                  ...s,
+                  displayPriority: e.target.value,
+                }))
+              }
+            />
+          </div>
+
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5">
             <div>
               <p className="text-sm font-medium">Доступно в коллекции</p>
@@ -649,6 +793,38 @@ export default function AdminJourney() {
             />
           </div>
 
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5">
+            <div>
+              <p className="text-sm font-medium">Секретное</p>
+              <p className="text-xs text-muted-foreground">
+                В коллекции отображается как ??? до получения
+              </p>
+            </div>
+            <Switch
+              checked={editForm.isSecret}
+              onCheckedChange={(checked) =>
+                setEditForm((s) => ({ ...s, isSecret: checked }))
+              }
+              aria-label="Секретное достижение"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5">
+            <div>
+              <p className="text-sm font-medium">Финансы (приватно)</p>
+              <p className="text-xs text-muted-foreground">
+                Видно только субъекту и администратору
+              </p>
+            </div>
+            <Switch
+              checked={editForm.isFinancePrivate}
+              onCheckedChange={(checked) =>
+                setEditForm((s) => ({ ...s, isFinancePrivate: checked }))
+              }
+              aria-label="Приватное финансовое достижение"
+            />
+          </div>
+
           <Button
             type="button"
             intent="primary"
@@ -659,6 +835,101 @@ export default function AdminJourney() {
           >
             Сохранить достижение
           </Button>
+        </Card>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="p-4 sm:p-5 space-y-4 border-border/80 shadow-sm">
+          <div>
+            <h2 className="text-lg font-semibold">Визит в офис</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              Подтверждённый визит (без IP/GPS). Засчитывается в office_visits.
+            </p>
+          </div>
+          <div className="space-y-3">
+            <FieldLabel htmlFor="office-user">User ID</FieldLabel>
+            <Input
+              id="office-user"
+              value={officeUserId}
+              onChange={(e) => setOfficeUserId(e.target.value)}
+              placeholder="UUID пользователя"
+              data-testid="admin-journey-office-user"
+            />
+          </div>
+          <div className="space-y-3">
+            <FieldLabel htmlFor="office-comment">Комментарий</FieldLabel>
+            <Input
+              id="office-comment"
+              value={officeComment}
+              onChange={(e) => setOfficeComment(e.target.value)}
+            />
+          </div>
+          <Button
+            type="button"
+            intent="primary"
+            loading={officeBusy}
+            disabled={officeBusy}
+            onClick={recordOfficeVisit}
+            data-testid="admin-journey-office-submit"
+          >
+            Записать визит
+          </Button>
+        </Card>
+
+        <Card className="p-4 sm:p-5 space-y-4 border-border/80 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold">Telegram outbox</h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Ошибки и статусы уведомлений о наградах.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                intent="outline"
+                size="sm"
+                loading={outboxBusy}
+                onClick={loadOutbox}
+              >
+                Обновить
+              </Button>
+              <Button
+                type="button"
+                intent="primary"
+                size="sm"
+                loading={outboxBusy}
+                onClick={flushOutbox}
+              >
+                Обработать
+              </Button>
+            </div>
+          </div>
+          {outbox.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Нет записей (нажмите «Обновить»).
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-64 overflow-auto">
+              {outbox.map((row) => (
+                <div
+                  key={row.id}
+                  className="rounded-xl border border-border/70 px-3 py-2 text-sm"
+                  data-testid="admin-journey-outbox-row"
+                >
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span className="font-medium">{row.status}</span>
+                    <span className="text-muted-foreground tabular-nums">
+                      попыток: {row.attempts ?? 0}
+                    </span>
+                  </div>
+                  {row.lastError ? (
+                    <p className="text-xs text-red-600 mt-1">{row.lastError}</p>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
 

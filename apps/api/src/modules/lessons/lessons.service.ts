@@ -1411,6 +1411,22 @@ export class LessonsService {
         ].join(' '),
       });
 
+      const scheduledStartAt = date
+        ? new Date(
+            `${date}T${this.scheduleService.normalizeTime(startTime)}`,
+          )
+        : null;
+      const rescheduleStudentIds =
+        confirmedStudentIds.length > 0
+          ? confirmedStudentIds
+          : await this.lessonConfirmations.resolveParticipantStudentIds(row);
+      void this.journeySync.recordScheduleEvent({
+        lessonId: id,
+        eventType: 'reschedule',
+        scheduledStartAt,
+        studentIds: rescheduleStudentIds,
+      });
+
       if (confirmedStudentIds.length > 0) {
         const eventPayload: LessonRescheduledPayload = {
           lessonId: id,
@@ -2760,6 +2776,23 @@ export class LessonsService {
       entityId: lessonId,
       summary: `lesson.cancel.completed lessonId=${lessonId} previousStatus=${previousStatus} newStatus=cancelled affectedRows=${outcome.affectedRows}${outcome.idempotent ? ' idempotent=1' : ''}`,
     });
+
+    if (!outcome.idempotent) {
+      const lesson = outcome.lesson;
+      const scheduledStartAt = lesson.date
+        ? new Date(
+            `${lesson.date}T${this.scheduleService.normalizeTime(lesson.startTime)}`,
+          )
+        : null;
+      const studentIds =
+        await this.lessonConfirmations.resolveParticipantStudentIds(lesson);
+      void this.journeySync.recordScheduleEvent({
+        lessonId,
+        eventType: 'cancel',
+        scheduledStartAt,
+        studentIds,
+      });
+    }
 
     const withNames = await this.repository.findById(outcome.lesson.id);
     return (await this.attachDisplayNames([withNames ?? outcome.lesson]))[0];

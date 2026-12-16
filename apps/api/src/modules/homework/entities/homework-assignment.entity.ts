@@ -81,6 +81,13 @@ export class HomeworkAssignmentEntity {
   @Column({ name: 'checked_by_user_id', type: 'uuid', nullable: true })
   checkedByUserId: string | null;
 
+  /**
+   * Set once when assignment becomes overdue (7 days after assigned_at without submit).
+   * Never cleared — even if the student later completes the homework.
+   */
+  @Column({ name: 'became_overdue_at', type: 'timestamptz', nullable: true })
+  becameOverdueAt: Date | null;
+
   @OneToMany(() => HomeworkAttemptEntity, (a) => a.assignment)
   attempts?: HomeworkAttemptEntity[];
 

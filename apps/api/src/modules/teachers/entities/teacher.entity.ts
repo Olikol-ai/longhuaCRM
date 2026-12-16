@@ -52,6 +52,10 @@ export class TeacherEntity {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
+  /** Admin-confirmed work start date for tenure achievements (nullable, no backfill). */
+  @Column({ name: 'hire_date', type: 'date', nullable: true })
+  hireDate: string | null;
+
   @Index('IDX_TEACHER_USER_ID', { unique: true })
   @Column({ name: 'user_id', type: 'uuid', nullable: true })
   userId: string | null;

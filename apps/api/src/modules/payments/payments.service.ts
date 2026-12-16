@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'crypto';
@@ -13,6 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { EnrollmentEntity } from '../courses/entities/enrollment.entity';
 import { CourseTemplateEntity } from '../courses/entities/course-template.entity';
 import { StudentEntity } from '../students/entities/student.entity';
+import { JourneySyncService } from '../journey/journey-sync.service';
 import { PaymentEntity } from './entities/payment.entity';
 import { ShopItemEntity } from './entities/shop-item.entity';
 import { CreatePaymentDto } from './dto/create-payment.dto';
@@ -30,7 +32,15 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly studentAccess: StudentAccessService,
     private readonly ledger: StudentBalanceLedgerService,
+    @Optional() private readonly journeySync?: JourneySyncService,
   ) {}
+
+  private async notifyJourneyPayment(
+    studentId: string | null | undefined,
+  ): Promise<void> {
+    if (!studentId || !this.journeySync) return;
+    await this.journeySync.afterPaymentPaid(studentId);
+  }
 
   async findAllPayments(actor: JwtPayload): Promise<PaymentEntity[]> {
     const where = await this.studentAccess.scopePaymentFilter(actor, {});
@@ -52,7 +62,7 @@ export class PaymentsService {
   ): Promise<PaymentEntity> {
     await this.studentAccess.assertCanWritePayment(actor, dto.studentId);
 
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       const student = await manager.getRepository(StudentEntity).findOne({
         where: { id: dto.studentId },
       });
@@ -73,7 +83,7 @@ export class PaymentsService {
       const paymentDate = dto.paymentDate ?? now.toISOString().split('T')[0];
 
       const paymentRepo = manager.getRepository(PaymentEntity);
-      const saved = await paymentRepo.save(
+      const row = await paymentRepo.save(
         paymentRepo.create({
           ...dto,
           lessonsAdded,
@@ -83,14 +93,14 @@ export class PaymentsService {
         }),
       );
 
-      if (await this.shouldApplyBalance(manager, saved)) {
+      if (await this.shouldApplyBalance(manager, row)) {
         const result = await this.applyBalanceDelta(
           manager,
           dto.studentId,
           lessonsAdded,
-          saved.id,
-          StudentBalanceLedgerService.paymentCreditKey(saved.id, 'apply'),
-          `manual payment ${saved.id}`,
+          row.id,
+          StudentBalanceLedgerService.paymentCreditKey(row.id, 'apply'),
+          `manual payment ${row.id}`,
           actor.sub ?? null,
         );
         if (result.applied) {
@@ -98,13 +108,17 @@ export class PaymentsService {
             action: 'lesson_balance_change',
             entityType: 'Student',
             entityId: dto.studentId,
-            summary: `manual payment ${saved.id}: balance ${result.balanceBefore} → ${result.balanceAfter}`,
+            summary: `manual payment ${row.id}: balance ${result.balanceBefore} → ${result.balanceAfter}`,
           });
         }
       }
 
-      return saved;
+      return row;
     });
+    if (saved.status === 'paid') {
+      await this.notifyJourneyPayment(saved.studentId);
+    }
+    return saved;
   }
 
   async updatePayment(
@@ -112,7 +126,10 @@ export class PaymentsService {
     id: string,
     dto: UpdatePaymentDto,
   ): Promise<PaymentEntity> {
-    return this.dataSource.transaction(async (manager) => {
+    const previousStatus = await this.repository
+      .findPaymentById(id)
+      .then((r) => r?.status);
+    const saved = await this.dataSource.transaction(async (manager) => {
       const paymentRepo = manager.getRepository(PaymentEntity);
       const row = await paymentRepo
         .createQueryBuilder('payment')
@@ -155,31 +172,35 @@ export class PaymentsService {
       if (dto.status === 'paid' && !row.paidAt) {
         row.paidAt = new Date();
       }
-      const saved = await paymentRepo.save(row);
-      const nowApplies = await this.shouldApplyBalance(manager, saved);
+      const next = await paymentRepo.save(row);
+      const nowApplies = await this.shouldApplyBalance(manager, next);
 
       if (wasBalanceApplied || nowApplies) {
         const previousEffect = wasBalanceApplied ? previousLessons : 0;
-        const nextEffect = nowApplies ? (saved.lessonsAdded ?? 0) : 0;
+        const nextEffect = nowApplies ? (next.lessonsAdded ?? 0) : 0;
         const delta = nextEffect - previousEffect;
-        if (delta !== 0 && saved.studentId) {
+        if (delta !== 0 && next.studentId) {
           await this.applyBalanceDelta(
             manager,
-            saved.studentId,
+            next.studentId,
             delta,
-            saved.id,
+            next.id,
             StudentBalanceLedgerService.paymentDeltaKey(
-              saved.id,
+              next.id,
               `${previousEffect}->${nextEffect}`,
             ),
-            `payment revise ${saved.id}: ${previousEffect}→${nextEffect}`,
+            `payment revise ${next.id}: ${previousEffect}→${nextEffect}`,
             actor.sub ?? null,
           );
         }
       }
 
-      return saved;
+      return next;
     });
+    if (saved.status === 'paid' && previousStatus !== 'paid') {
+      await this.notifyJourneyPayment(saved.studentId);
+    }
+    return saved;
   }
 
   async deletePayment(actor: JwtPayload, id: string): Promise<void> {
@@ -280,7 +301,7 @@ export class PaymentsService {
     shopItem?: ShopItemEntity | null;
     amount?: number;
   }> {
-    return this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const paymentRepo = manager.getRepository(PaymentEntity);
       const studentRepo = manager.getRepository(StudentEntity);
       const shopItemRepo = manager.getRepository(ShopItemEntity);
@@ -451,6 +472,10 @@ export class PaymentsService {
 
       return { applied: true, paymentId: row.id, shopItem, student };
     });
+    if (result.applied && !result.alreadyPaid && result.student?.id) {
+      await this.notifyJourneyPayment(result.student.id);
+    }
+    return result;
   }
 
   private async shouldApplyBalance(
