@@ -6,6 +6,7 @@ import { TeacherEntity } from '../teachers/entities/teacher.entity';
 import { StudentEntity } from '../students/entities/student.entity';
 import { JourneyAwardsService } from './journey-awards.service';
 import { JourneyMetricsService } from './journey-metrics.service';
+import { JourneySyncService } from './journey-sync.service';
 import type { JourneyMetricKind } from './entities';
 import { JourneyTitleEntity } from './entities';
 
@@ -17,6 +18,10 @@ export type JourneyBackfillReport = {
   teacherAwardsGranted: number;
   studentsProcessed: number;
   studentAwardsGranted: number;
+  /** Offline completed lessons scanned for studio visits. */
+  officeLessonsScanned: number;
+  /** New journey_office_visits rows created from offline lessons. */
+  officeVisitsCreated: number;
   ambiguities: string[];
   byMetricKind: Record<string, number>;
 };
@@ -64,6 +69,7 @@ export class JourneyBackfillService {
     private readonly lessonRepo: Repository<LessonEntity>,
     private readonly metrics: JourneyMetricsService,
     private readonly awards: JourneyAwardsService,
+    private readonly sync: JourneySyncService,
   ) {}
 
   async run(options?: { dryRun?: boolean }): Promise<JourneyBackfillReport> {
@@ -76,6 +82,8 @@ export class JourneyBackfillService {
       teacherAwardsGranted: 0,
       studentsProcessed: 0,
       studentAwardsGranted: 0,
+      officeLessonsScanned: 0,
+      officeVisitsCreated: 0,
       ambiguities: [],
       byMetricKind: {},
     };
@@ -86,7 +94,7 @@ export class JourneyBackfillService {
       'timely_cancels/reschedule_count: история только с момента появления lesson_schedule_events — задним числом не выдумываем',
     );
     report.ambiguities.push(
-      'office_visits: только подтверждённые admin-визиты; IP/GPS/прошлые визиты без записи не начисляем',
+      'office_visits: ручные отметки администратора + очные (offline) завершённые занятия в студии; онлайн и отсутствие не считаем; IP/GPS не используем',
     );
     report.ambiguities.push(
       'teacher_tenure_months: стаж от users.created_date; без связанного user_id tenure = 0',
@@ -94,6 +102,23 @@ export class JourneyBackfillService {
     report.ambiguities.push(
       'homework became_overdue_at: штамп просрочки только вперёд; стрик ДЗ считается по текущим данным',
     );
+
+    // Materialize studio visits from confirmed offline completed lessons first,
+    // so subsequent award sync sees the full office_visits metric.
+    if (!dryRun) {
+      const office = await this.sync.materializeHistoricalLessonOfficeVisits();
+      report.officeLessonsScanned = office.lessonsScanned;
+      report.officeVisitsCreated = office.visitsCreated;
+    } else {
+      const offlineCompleted = await this.lessonRepo.count({
+        where: { lessonFormat: 'offline', status: 'completed' },
+      });
+      report.officeLessonsScanned = offlineCompleted;
+      report.officeVisitsCreated = 0;
+      report.ambiguities.push(
+        `dry-run: очных завершённых занятий к проверке студии: ${offlineCompleted} (записи не создаём)`,
+      );
+    }
 
     // ALL teachers present in CRM (including inactive) — history must not be limited to active directory.
     const teachers = await this.teacherRepo.find({
@@ -145,7 +170,7 @@ export class JourneyBackfillService {
     }
 
     this.logger.log(
-      `Journey backfill ${dryRun ? 'dry-run' : 'apply'}: teachers=${report.teachersProcessed} withHistory=${report.teachersWithHistory} teacherAwards=${report.teacherAwardsGranted} students=${report.studentsProcessed} studentAwards=${report.studentAwardsGranted}`,
+      `Journey backfill ${dryRun ? 'dry-run' : 'apply'}: teachers=${report.teachersProcessed} withHistory=${report.teachersWithHistory} teacherAwards=${report.teacherAwardsGranted} students=${report.studentsProcessed} studentAwards=${report.studentAwardsGranted} officeLessons=${report.officeLessonsScanned} officeVisitsCreated=${report.officeVisitsCreated}`,
     );
     return report;
   }
@@ -282,9 +307,49 @@ export class JourneyBackfillService {
     if (metricKind === 'teacher_tenure_months' && subjectType === 'teacher') {
       return this.metrics.teacherTenureReachedAt(subjectId, threshold);
     }
+    if (metricKind === 'office_visits') {
+      return this.nthOfficeVisitAt(subjectType, subjectId, threshold);
+    }
     // Unique students / rebuy / exams / homework: earliest confirming event is non-trivial;
     // leave null → sync uses "now" only for brand-new grants (idempotent; existing awards untouched).
     return null;
+  }
+
+  private async nthOfficeVisitAt(
+    subjectType: 'teacher' | 'student',
+    subjectId: string,
+    n: number,
+  ): Promise<Date | null> {
+    if (n < 1) return null;
+    let userId: string | null = null;
+    if (subjectType === 'teacher') {
+      const teacher = await this.teacherRepo.findOne({
+        where: { id: subjectId },
+        select: ['id', 'userId'],
+      });
+      userId = teacher?.userId ?? null;
+    } else {
+      const student = await this.studentRepo.findOne({
+        where: { id: subjectId },
+        select: ['id', 'userId'],
+      });
+      userId = student?.userId ?? null;
+    }
+    if (!userId) return null;
+    const rows = await this.lessonRepo.query(
+      `
+      SELECT visited_at AS at
+      FROM journey_office_visits
+      WHERE user_id = $1
+      ORDER BY visited_at ASC
+      OFFSET $2 LIMIT 1
+      `,
+      [userId, n - 1],
+    );
+    const at = rows?.[0]?.at;
+    if (!at) return null;
+    const d = at instanceof Date ? at : new Date(at);
+    return Number.isNaN(d.getTime()) ? null : d;
   }
 
   private parseLessonDateTime(

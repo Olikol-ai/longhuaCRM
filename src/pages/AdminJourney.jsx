@@ -322,10 +322,14 @@ export default function AdminJourney() {
     setBackfillMsg('');
     try {
       const report = await api.journey.backfill({ dryRun });
+      const awards =
+        (report.teacherAwardsGranted || 0) + (report.studentAwardsGranted || 0);
+      const officeLessons = report.officeLessonsScanned ?? 0;
+      const officeCreated = report.officeVisitsCreated ?? 0;
       setBackfillMsg(
         dryRun
-          ? `Проверка: преподавателей ${report.teachersProcessed}, учеников ${report.studentsProcessed}, наград ≈${report.teacherAwardsGranted + report.studentAwardsGranted}`
-          : `Синхронизация выполнена: преподавателей ${report.teachersProcessed}, учеников ${report.studentsProcessed}`,
+          ? `Проверка: обработано преподавателей ${report.teachersProcessed}, учеников ${report.studentsProcessed}; к выдаче наград ≈${awards}; очных занятий в студии к учёту: ${officeLessons}`
+          : `Синхронизация выполнена: пересчитаны метрики и достижения для ${report.teachersProcessed} преподавателей и ${report.studentsProcessed} учеников; выдано новых наград: ${awards}; очных занятий проверено: ${officeLessons}, новых визитов в студию: ${officeCreated}`,
       );
       if (!dryRun) await load();
     } catch (err) {
@@ -899,9 +903,11 @@ export default function AdminJourney() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4 sm:p-5 space-y-4 border-border/80 shadow-sm">
           <div>
-            <h2 className="text-lg font-semibold">Визит в офис</h2>
+            <h2 className="text-lg font-semibold">Визит в студию</h2>
             <p className="text-sm text-muted-foreground mt-1">
-              Подтверждённый визит (без IP/GPS). Засчитывается в office_visits.
+              Ручная отметка: человек пришёл в студию не на занятие (встреча,
+              документы, материалы). Очные занятия в студии учитываются
+              автоматически при завершении урока.
             </p>
           </div>
           <div className="space-y-3">

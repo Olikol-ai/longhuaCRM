@@ -21,6 +21,7 @@ export type {
 } from './journey-title.entity';
 export type { JourneySubjectType, JourneyAwardSource } from './journey-award.entity';
 export type { JourneyOutboxStatus } from './journey-notification-outbox.entity';
+export type { JourneyOfficeVisitSource } from './journey-office-visit.entity';
 export type { LessonScheduleEventType } from './lesson-schedule-event.entity';
 
 export const JOURNEY_ENTITIES = [

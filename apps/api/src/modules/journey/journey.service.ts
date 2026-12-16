@@ -320,6 +320,16 @@ export class JourneyService {
         markNotified: true,
       });
     }
+    // Heal office-visit ladder if visits already exist but awards were missed.
+    {
+      const teacherRowEarly = await this.teacherRepo.findOne({
+        where: { id },
+        select: ['id', 'userId'],
+      });
+      if (teacherRowEarly?.userId) {
+        await this.sync.syncOfficeVisitsForUser(teacherRowEarly.userId);
+      }
+    }
     const titles = await this.awards.listActiveTitles('teacher');
     const progress = this.awards.resolveProgress(titles, metricValue);
     const careerAwards = await this.awards.listAwards({
@@ -432,6 +442,15 @@ export class JourneyService {
         metricKind: 'student_visits',
         markNotified: true,
       });
+    }
+    {
+      const studentRowEarly = await this.studentRepo.findOne({
+        where: { id },
+        select: ['id', 'userId'],
+      });
+      if (studentRowEarly?.userId) {
+        await this.sync.syncOfficeVisitsForUser(studentRowEarly.userId);
+      }
     }
     const titles = await this.awards.listActiveTitles('student');
     const progress = this.awards.resolveProgress(titles, metricValue);
@@ -676,6 +695,8 @@ export class JourneyService {
         visitedAt,
         confirmedByUserId: actor.sub,
         comment: body.comment?.trim() || null,
+        source: 'manual',
+        lessonId: null,
       }),
     );
     await this.sync.syncOfficeVisitsForUser(body.userId);

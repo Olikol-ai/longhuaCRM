@@ -141,6 +141,7 @@ export class LessonsService {
       teacherId: lesson.teacherId,
       lessonDate: lesson.date,
       studentIds,
+      lessonId: lesson.id,
     });
   }
 
@@ -1158,6 +1159,7 @@ export class LessonsService {
         attendanceStatus: completionAttendance,
       });
       if (completed) {
+        await this.notifyJourney(completed);
         const withNames = await this.repository.findById(completed.id);
         return (await this.attachDisplayNames([withNames ?? completed]))[0];
       }
@@ -2835,6 +2837,7 @@ export class LessonsService {
         teacherId: lesson.teacherId,
         lessonDate: lesson.date,
         studentIds,
+        lessonId,
       });
     }
 
@@ -3099,6 +3102,7 @@ export class LessonsService {
           teacherId: lesson.teacherId,
           lessonDate: lesson.date,
           studentIds: existing.studentId ? [existing.studentId] : [],
+          lessonId: lesson.id,
         });
       }
 

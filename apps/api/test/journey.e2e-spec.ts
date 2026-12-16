@@ -1,7 +1,9 @@
 import { INestApplication } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import { calendarMonthBounds } from '../src/common/time/calendar-month-bounds';
+import { UserEntity } from '../src/modules/users/entities/user.entity';
 import { assertSafeTestDatabase } from './database-guard';
 import {
   adminLogin,
@@ -12,6 +14,7 @@ import {
   createTestApp,
   ensureDatabaseReady,
   futureLessonDate,
+  login,
 } from './e2e-helpers';
 
 describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
@@ -71,6 +74,7 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
     groupId?: string;
     date: string;
     startTime: string;
+    lessonFormat?: 'online' | 'offline';
   }): Promise<string> {
     const body: Record<string, unknown> = {
       teacherId: params.teacherId,
@@ -79,6 +83,7 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       startTime: params.startTime,
       duration: 60,
       status: 'planned',
+      lessonFormat: params.lessonFormat ?? 'online',
     };
     if (params.groupId) body.groupId = params.groupId;
     else body.primaryStudentId = params.studentId;
@@ -98,6 +103,68 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       .patch(`/api/lessons/${lessonId}/complete`)
       .set(authHeader(adminToken))
       .expect(200);
+  }
+
+  async function createStudentWithUser(
+    label: string,
+    teacherId?: string,
+  ): Promise<{ studentId: string; userId: string }> {
+    const userId = randomUUID();
+    const email = `journey-stu-${label.toLowerCase()}-${randomUUID().slice(0, 8)}@test.local`;
+    const password = 'TestStudent123!';
+    const now = new Date();
+    await ds.getRepository(UserEntity).save({
+      id: userId,
+      email,
+      passwordHash: bcrypt.hashSync(password, 10),
+      role: 'student',
+      status: 'active',
+      emailVerified: true,
+      verificationCode: null,
+      verificationCodeExpiresAt: null,
+      verificationCodeSentAt: null,
+      verificationAttempts: 0,
+      firstName: 'Journey',
+      lastName: label,
+      phone: '',
+      telegramId: '',
+      telegramUsername: '',
+      telegramConnectedAt: null,
+      telegramLinkToken: null,
+      telegramLinkExpires: null,
+      createdDate: now,
+      updatedDate: now,
+    });
+    const res = await api(app)
+      .post('/api/students')
+      .set(authHeader(adminToken))
+      .send({
+        name: `Journey Student ${label}`,
+        status: 'active',
+        lessonBalance: 80,
+        userId,
+        ...(teacherId ? { assignedTeacherId: teacherId } : {}),
+      })
+      .expect(201);
+    await login(app, email, password);
+    return { studentId: res.body.id as string, userId };
+  }
+
+  async function countOfficeVisits(userId: string): Promise<number> {
+    const raw = await ds.query(
+      `SELECT COUNT(*)::int AS cnt FROM journey_office_visits WHERE user_id = $1`,
+      [userId],
+    );
+    return Number(raw?.[0]?.cnt) || 0;
+  }
+
+  async function officeVisitSources(
+    userId: string,
+  ): Promise<Array<{ source: string; lesson_id: string | null }>> {
+    return ds.query(
+      `SELECT source, lesson_id FROM journey_office_visits WHERE user_id = $1 ORDER BY visited_at ASC`,
+      [userId],
+    );
   }
 
   it('grants teacher lifetime titles at thresholds and counts group lesson once', async () => {
@@ -744,5 +811,249 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
       overview2.body.teachers as Array<{ teacher_id: string }>
     ).map((row) => row.teacher_id);
     expect(teacherIds2).not.toContain(inactive.teacherId);
+  });
+
+  describe('studio office visits (offline lessons + manual)', () => {
+    it('grants teacher and student one studio visit for offline completed lesson', async () => {
+      const teacher = await createTeacher('StudioT');
+      const student = await createStudentWithUser('StudioS', teacher.teacherId);
+      const lessonId = await createLesson({
+        teacherId: teacher.teacherId,
+        studentId: student.studentId,
+        date: dayInCurrentMonth(11),
+        startTime: '10:00',
+        lessonFormat: 'offline',
+      });
+      await completeLesson(lessonId);
+
+      expect(await countOfficeVisits(teacher.userId)).toBe(1);
+      expect(await countOfficeVisits(student.userId)).toBe(1);
+
+      const teacherProgress = await api(app)
+        .get(`/api/journey/admin/teachers/${teacher.teacherId}`)
+        .set(authHeader(adminToken))
+        .expect(200);
+      expect(
+        (
+          teacherProgress.body.achievements as Array<{
+            code: string;
+            status: string;
+          }>
+        ).find((a) => a.code === 'life_office_1')?.status,
+      ).toBe('earned');
+
+      const studentProgress = await api(app)
+        .get(`/api/journey/admin/students/${student.studentId}`)
+        .set(authHeader(adminToken))
+        .expect(200);
+      expect(
+        (
+          studentProgress.body.achievements as Array<{
+            code: string;
+            status: string;
+          }>
+        ).find((a) => a.code === 'life_office_1')?.status,
+      ).toBe('earned');
+    });
+
+    it('does not count online lessons or cancelled offline lessons', async () => {
+      const teacher = await createTeacher('OnlineT');
+      const student = await createStudentWithUser('OnlineS', teacher.teacherId);
+
+      const onlineId = await createLesson({
+        teacherId: teacher.teacherId,
+        studentId: student.studentId,
+        date: dayInCurrentMonth(12),
+        startTime: '11:00',
+        lessonFormat: 'online',
+      });
+      await completeLesson(onlineId);
+      expect(await countOfficeVisits(teacher.userId)).toBe(0);
+      expect(await countOfficeVisits(student.userId)).toBe(0);
+
+      const cancelId = await createLesson({
+        teacherId: teacher.teacherId,
+        studentId: student.studentId,
+        date: dayInCurrentMonth(13),
+        startTime: '12:00',
+        lessonFormat: 'offline',
+      });
+      await api(app)
+        .patch(`/api/lessons/${cancelId}`)
+        .set(authHeader(adminToken))
+        .send({ status: 'cancelled' })
+        .expect(200);
+      expect(await countOfficeVisits(teacher.userId)).toBe(0);
+      expect(await countOfficeVisits(student.userId)).toBe(0);
+    });
+
+    it('does not credit absent student; two offline lessons same day count separately; resync is idempotent', async () => {
+      const teacher = await createTeacher('MissT');
+      const present = await createStudentWithUser('Present', teacher.teacherId);
+      const absent = await createStudentWithUser('Absent', teacher.teacherId);
+
+      const suffix = randomUUID().slice(0, 6);
+      const group = await api(app)
+        .post('/api/groups')
+        .set(authHeader(adminToken))
+        .send({
+          name: `Studio Group ${suffix}`,
+          teacherId: teacher.teacherId,
+          status: 'active',
+        })
+        .expect(201);
+      const groupId = group.body.id as string;
+      await api(app)
+        .post(`/api/groups/${groupId}/members`)
+        .set(authHeader(adminToken))
+        .send({ studentId: present.studentId })
+        .expect(201);
+      await api(app)
+        .post(`/api/groups/${groupId}/members`)
+        .set(authHeader(adminToken))
+        .send({ studentId: absent.studentId })
+        .expect(201);
+
+      const lessonA = await createLesson({
+        teacherId: teacher.teacherId,
+        groupId,
+        date: dayInCurrentMonth(15),
+        startTime: '09:00',
+        lessonFormat: 'offline',
+      });
+      // Complete as missed for the group, then mark only the present student attended.
+      await api(app)
+        .patch(`/api/lessons/${lessonA}`)
+        .set(authHeader(adminToken))
+        .send({ status: 'completed', completionAttendance: 'missed' });
+      const attendanceRows = await ds.query(
+        `SELECT id, student_id, attendance_status FROM attendance_records WHERE lesson_id = $1`,
+        [lessonA],
+      );
+      const presentRow = attendanceRows.find(
+        (r: { student_id: string }) => r.student_id === present.studentId,
+      );
+      expect(presentRow).toBeTruthy();
+      await api(app)
+        .patch(`/api/lessons/attendance/${presentRow.id}`)
+        .set(authHeader(adminToken))
+        .send({ attendanceStatus: 'attended' })
+        .expect(200);
+
+      // Re-run ensure via backfill sync path.
+      const backfill = await api(app)
+        .post('/api/journey/admin/backfill?dryRun=false')
+        .set(authHeader(adminToken));
+      expect([200, 201]).toContain(backfill.status);
+      const officeCreated =
+        backfill.body.officeVisitsCreated ?? backfill.body.office_visits_created;
+      const teacherAwards =
+        backfill.body.teacherAwardsGranted ??
+        backfill.body.teacher_awards_granted;
+      expect(typeof officeCreated).toBe('number');
+      expect(typeof teacherAwards).toBe('number');
+
+      expect(await countOfficeVisits(teacher.userId)).toBeGreaterThanOrEqual(1);
+      expect(await countOfficeVisits(present.userId)).toBeGreaterThanOrEqual(1);
+      expect(await countOfficeVisits(absent.userId)).toBe(0);
+
+      const lessonB = await createLesson({
+        teacherId: teacher.teacherId,
+        studentId: present.studentId,
+        date: dayInCurrentMonth(15),
+        startTime: '14:00',
+        lessonFormat: 'offline',
+      });
+      await completeLesson(lessonB);
+
+      const teacherVisitsBefore = await countOfficeVisits(teacher.userId);
+      const presentVisitsBefore = await countOfficeVisits(present.userId);
+      expect(teacherVisitsBefore).toBeGreaterThanOrEqual(2);
+      expect(presentVisitsBefore).toBeGreaterThanOrEqual(2);
+
+      const backfill2 = await api(app)
+        .post('/api/journey/admin/backfill?dryRun=false')
+        .set(authHeader(adminToken));
+      expect([200, 201]).toContain(backfill2.status);
+      const officeCreated2 =
+        backfill2.body.officeVisitsCreated ??
+        backfill2.body.office_visits_created;
+      expect(officeCreated2).toBe(0);
+      expect(await countOfficeVisits(teacher.userId)).toBe(teacherVisitsBefore);
+      expect(await countOfficeVisits(present.userId)).toBe(presentVisitsBefore);
+
+      const sources = await officeVisitSources(teacher.userId);
+      const lessonIds = sources
+        .filter((s) => s.source === 'lesson')
+        .map((s) => s.lesson_id);
+      expect(new Set(lessonIds).size).toBe(lessonIds.length);
+    });
+
+    it('manual visit stacks with lesson visit same day; thresholds 1/3/5/10/25; no duplicate awards', async () => {
+      const teacher = await createTeacher('ManualStack');
+      const student = await createStudentWithUser('ManualS', teacher.teacherId);
+
+      const lessonId = await createLesson({
+        teacherId: teacher.teacherId,
+        studentId: student.studentId,
+        date: dayInCurrentMonth(16),
+        startTime: '10:30',
+        lessonFormat: 'offline',
+      });
+      await completeLesson(lessonId);
+      expect(await countOfficeVisits(teacher.userId)).toBe(1);
+
+      const manual = await api(app)
+        .post('/api/journey/admin/office-visits')
+        .set(authHeader(adminToken))
+        .send({ userId: teacher.userId, comment: 'встреча в студии' });
+      expect([200, 201]).toContain(manual.status);
+      expect(manual.body.source === 'manual' || manual.body.source === undefined).toBe(
+        true,
+      );
+      expect(await countOfficeVisits(teacher.userId)).toBe(2);
+
+      const sources = await officeVisitSources(teacher.userId);
+      expect(sources.some((s) => s.source === 'lesson')).toBe(true);
+      expect(sources.some((s) => s.source === 'manual')).toBe(true);
+
+      // Reach thresholds with extra manual visits (already 2).
+      for (let i = 0; i < 23; i += 1) {
+        const v = await api(app)
+          .post('/api/journey/admin/office-visits')
+          .set(authHeader(adminToken))
+          .send({ userId: teacher.userId, comment: `визит ${i + 3}` });
+        expect([200, 201]).toContain(v.status);
+      }
+      expect(await countOfficeVisits(teacher.userId)).toBe(25);
+
+      const progress = await api(app)
+        .get(`/api/journey/admin/teachers/${teacher.teacherId}`)
+        .set(authHeader(adminToken))
+        .expect(200);
+      const codes = ['life_office_1', 'life_office_3', 'life_office_5', 'life_office_10', 'life_office_25'];
+      for (const code of codes) {
+        expect(
+          (
+            progress.body.achievements as Array<{ code: string; status: string }>
+          ).find((a) => a.code === code)?.status,
+        ).toBe('earned');
+      }
+
+      const awards = (
+        progress.body.awards as Array<{ titleCode?: string; title_code?: string }>
+      ).filter((a) => {
+        const code = a.titleCode || a.title_code || '';
+        return code.startsWith('life_office_');
+      });
+      expect(awards).toHaveLength(5);
+
+      // Non-admin cannot register office visits.
+      const forbidden = await api(app)
+        .post('/api/journey/admin/office-visits')
+        .set(authHeader(teacher.token))
+        .send({ userId: teacher.userId, comment: 'hack' });
+      expect(forbidden.status).toBeGreaterThanOrEqual(400);
+    });
   });
 });
