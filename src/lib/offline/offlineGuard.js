@@ -1,5 +1,10 @@
 import { OFFLINE_MUTATION_MESSAGE } from './constants.js';
-import { isOfflineMode, isLikelyNetworkError, markNetworkDegraded, markNetworkOffline } from './offlineStatus.js';
+import {
+  getOfflineMode,
+  isLikelyNetworkError,
+  markNetworkDegraded,
+  markNetworkOffline,
+} from './offlineStatus.js';
 
 export class OfflineMutationError extends Error {
   constructor(message = OFFLINE_MUTATION_MESSAGE) {
@@ -10,12 +15,18 @@ export class OfflineMutationError extends Error {
   }
 }
 
+/**
+ * Hard-block only for true offline (navigator or mode === 'offline').
+ * "degraded" (previous API failure while the browser still reports online)
+ * must NOT block — otherwise login / forgot-password show a false
+ * "нужен интернет" message after any earlier network glitch.
+ */
 export function assertOnlineForMutation() {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     markNetworkOffline();
     throw new OfflineMutationError();
   }
-  if (isOfflineMode()) {
+  if (getOfflineMode() === 'offline') {
     throw new OfflineMutationError();
   }
 }

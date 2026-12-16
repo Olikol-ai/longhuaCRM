@@ -39,9 +39,16 @@ describe('forgot password UI contracts', () => {
     assert.match(page, /api\.auth\.forgotPassword/);
     assert.ok(page.includes(GENERIC_FORGOT_MESSAGE));
     assert.equal(GENERIC_FORGOT_MESSAGE.includes('существует'), false);
+    assert.match(page, /forgotPasswordErrorMessage/);
+    assert.match(page, /Сервер сейчас недоступен/);
+    assert.equal(page.includes('существует ли'), false);
 
     assert.match(auth, /forgotPassword\(email\)/);
     assert.match(auth, /\/auth\/forgot-password/);
+
+    const http = readSrc('src/api/http.js');
+    assert.match(http, /isPublicAuthMutationPath/);
+    assert.match(http, /\/auth\/forgot-password/);
   });
 
   it('reset-password page reads token from query and posts reset', () => {

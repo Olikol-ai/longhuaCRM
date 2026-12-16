@@ -49,9 +49,24 @@ export function onTokenChange(listener) {
   };
 }
 
+/** Public auth mutations must always attempt the network (login / password reset). */
+function isPublicAuthMutationPath(path) {
+  const p = String(path || '').split('?')[0];
+  return (
+    p === '/auth/login' ||
+    p === '/auth/register' ||
+    p === '/auth/forgot-password' ||
+    p === '/auth/reset-password' ||
+    p === '/auth/verify-registration' ||
+    p === '/auth/resend-registration-code' ||
+    p === '/auth/verify-code' ||
+    p === '/auth/resend-code'
+  );
+}
+
 export async function apiFetch(path, options = {}) {
   const method = options.method || 'GET';
-  if (isMutationMethod(method)) {
+  if (isMutationMethod(method) && !isPublicAuthMutationPath(path)) {
     assertOnlineForMutation();
   }
 
@@ -64,7 +79,18 @@ export async function apiFetch(path, options = {}) {
     res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   } catch (err) {
     noteFetchFailure(err);
-    throw err;
+    const networkErr = new Error(
+      typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'Нет соединения с интернетом. Проверьте сеть и попробуйте снова.'
+        : 'Не удалось связаться с сервером. Проверьте интернет или повторите позже.',
+    );
+    networkErr.status = 0;
+    networkErr.cause = err;
+    networkErr.code =
+      typeof navigator !== 'undefined' && navigator.onLine === false
+        ? 'OFFLINE'
+        : 'NETWORK_UNREACHABLE';
+    throw networkErr;
   }
 
   const text = await res.text();

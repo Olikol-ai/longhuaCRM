@@ -316,6 +316,18 @@ describe('Offline IndexedDB layer (Stage 3)', () => {
     });
   });
 
+  it('does not block mutations merely because API mode is degraded', async () => {
+    const { markNetworkDegraded, resetOfflineNetworkStateForTests } = await import(
+      './offlineStatus.js'
+    );
+    resetOfflineNetworkStateForTests('online');
+    markNetworkDegraded();
+    assert.equal(isOfflineMode(), true);
+    // Soft degraded must not throw — password reset / login need to retry.
+    assert.doesNotThrow(() => assertOnlineForMutation());
+    resetOfflineNetworkStateForTests('online');
+  });
+
   it('clearAllOfflineData empties stores', async () => {
     await putSnapshot({
       userId: 'a',
@@ -344,6 +356,8 @@ describe('Stage 3 wiring contracts', () => {
   it('http blocks offline mutations and does not cache API in SW', () => {
     const http = readFileSync(join(root, 'src/api/http.js'), 'utf8');
     assert.match(http, /assertOnlineForMutation/);
+    assert.match(http, /isPublicAuthMutationPath/);
+    assert.match(http, /\/auth\/forgot-password/);
     const sw = readFileSync(join(root, 'public/sw.js'), 'utf8');
     assert.match(sw, /isApiRequest/);
     assert.match(sw, /isSocketRequest/);

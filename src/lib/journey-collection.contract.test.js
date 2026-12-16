@@ -47,6 +47,11 @@ describe('LONGHUA Journey achievement collection UI', () => {
     assert.match(shell, /JourneyAchievementCard/);
     assert.match(shell, /categoryId/);
     assert.match(shell, /CongratsOverlay|journey-congrats/);
+    assert.match(shell, /onGoToAchievement|goToAchievement/);
+    assert.match(shell, /journey-achievement-anchor-/);
+    assert.match(shell, /SCROLL_HEADER_OFFSET_PX|scroll-mt-24/);
+    assert.match(shell, /break-words/);
+    assert.doesNotMatch(shell, /zoom-in-95/);
     assert.match(shell, /JourneyMedal/);
     assert.match(card, /Не получено/);
     assert.match(card, /data-status/);

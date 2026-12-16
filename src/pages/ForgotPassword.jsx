@@ -3,10 +3,33 @@ import { Link } from 'react-router-dom';
 import { api } from '@/api';
 import { BookOpen } from 'lucide-react';
 import { Button, Input } from '@/design-system';
+import { OfflineMutationError } from '@/lib/offline/offlineGuard';
 import { userFacingError } from '@/lib/userFacingError';
 
 const SUCCESS_MESSAGE =
   'Если такой email зарегистрирован, на него отправлена ссылка для восстановления пароля.';
+
+function forgotPasswordErrorMessage(err) {
+  if (err instanceof OfflineMutationError || err?.code === 'OFFLINE_MUTATION') {
+    return 'Нет соединения с интернетом. Подключитесь к сети и попробуйте снова.';
+  }
+  if (err?.code === 'OFFLINE' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return 'Нет соединения с интернетом. Подключитесь к сети и попробуйте снова.';
+  }
+  if (err?.code === 'NETWORK_UNREACHABLE' || err?.status === 0) {
+    return 'Сервер сейчас недоступен. Проверьте интернет и попробуйте позже.';
+  }
+  if (err?.status === 429 || /слишком много/i.test(String(err?.message || ''))) {
+    return 'Слишком много запросов. Подождите немного и попробуйте снова.';
+  }
+  if (err?.status >= 500) {
+    return 'Временная ошибка сервера. Попробуйте восстановить пароль чуть позже.';
+  }
+  if (err?.status === 400) {
+    return userFacingError(err, 'Проверьте адрес электронной почты и попробуйте снова.');
+  }
+  return userFacingError(err, 'Не удалось отправить ссылку. Попробуйте позже.');
+}
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -23,7 +46,7 @@ export default function ForgotPassword() {
       await api.auth.forgotPassword(email.trim());
       setSubmitted(true);
     } catch (err) {
-      setError(userFacingError(err, 'Не удалось отправить ссылку. Попробуйте позже.'));
+      setError(forgotPasswordErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -77,7 +100,7 @@ export default function ForgotPassword() {
               </div>
 
               {error && (
-                <p className="text-sm text-destructive bg-destructive/10 p-3 rounded-lg" role="alert">
+                <p className="text-sm text-destructive bg-destructive/10 p-3 rounded-lg" role="alert" data-testid="forgot-password-error">
                   {error}
                 </p>
               )}

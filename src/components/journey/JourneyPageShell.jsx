@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/api';
 import {
   Button,
@@ -19,70 +19,82 @@ const JOURNEY_STYLE = {
   ['--journey-gold']: '#c9a227',
 };
 
-function CongratsOverlay({ items, onAck }) {
+const SCROLL_HEADER_OFFSET_PX = 88;
+const HIGHLIGHT_MS = 3200;
+
+function CongratsOverlay({ items, onAck, onGoToAchievement, busy }) {
   if (!items?.length) return null;
   const first = items[0];
+  const titleText = first.title?.title || first.titleCode || 'Достижение';
+  const description = first.title?.description || '';
+  const code = first.titleCode || first.title?.code || '';
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/40 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4 bg-black/50"
       role="dialog"
       aria-modal="true"
       aria-labelledby="journey-congrats-title"
       data-testid="journey-congrats-overlay"
     >
       <div
-        className="w-full max-w-md rounded-2xl border shadow-xl p-5 sm:p-6 space-y-4 animate-in fade-in zoom-in-95 duration-300"
+        className="w-full max-w-md max-h-[min(92dvh,40rem)] overflow-y-auto overscroll-contain rounded-2xl border shadow-xl p-4 sm:p-6"
         style={{
           borderColor: 'color-mix(in srgb, var(--journey-gold) 55%, transparent)',
           background:
-            'linear-gradient(160deg, color-mix(in srgb, var(--journey-gold) 18%, var(--card)), var(--card))',
+            'linear-gradient(160deg, color-mix(in srgb, var(--journey-gold) 14%, var(--card)), var(--card))',
         }}
       >
-        <div className="flex items-start gap-4">
+        <div className="flex flex-col items-center text-center gap-3 sm:gap-4">
           <JourneyMedal
             iconKey={first.title?.iconKey}
-            titleCode={first.titleCode || first.title?.code}
+            titleCode={code}
             threshold={first.title?.threshold}
+            rarity={first.title?.rarity}
             earned
-            size="md"
+            size="lg"
+            className="mx-auto"
           />
-          <div className="min-w-0 space-y-1">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <div className="w-full min-w-0 space-y-2">
+            <p className="text-xs font-medium uppercase text-muted-foreground">
               Новое достижение
             </p>
             <h2
               id="journey-congrats-title"
-              className="text-lg sm:text-xl font-bold text-foreground"
+              className="text-lg sm:text-xl font-bold text-foreground leading-snug break-words"
             >
-              {first.title?.title || first.titleCode}
+              {titleText}
             </h2>
-            {first.title?.description ? (
-              <p className="text-sm text-muted-foreground">
-                {first.title.description}
+            {description ? (
+              <p className="text-sm text-muted-foreground leading-relaxed break-words">
+                {description}
               </p>
             ) : null}
           </div>
         </div>
-        <p className="text-sm text-foreground">
+        <p className="mt-4 text-sm text-foreground text-center leading-relaxed">
           Достижение получено и добавлено в коллекцию.
         </p>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" intent="primary" onClick={onAck}>
-            Отлично
-          </Button>
+        <div className="mt-4 flex flex-col-reverse sm:flex-row gap-2 sm:justify-center">
           <Button
             type="button"
             intent="outline"
-            onClick={() => {
-              onAck();
-              const el = document.getElementById(
-                `journey-achievement-anchor-${first.titleCode}`,
-              );
-              el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }}
+            disabled={busy || !code}
+            className="w-full sm:w-auto"
+            onClick={() => onGoToAchievement(code)}
+            data-testid="journey-congrats-goto"
           >
             К достижению
+          </Button>
+          <Button
+            type="button"
+            intent="primary"
+            disabled={busy}
+            className="w-full sm:w-auto"
+            onClick={onAck}
+            data-testid="journey-congrats-ack"
+          >
+            Отлично
           </Button>
         </div>
       </div>
@@ -104,33 +116,118 @@ export default function JourneyPageShell({
   const [data, setData] = useState(null);
   const [categoryId, setCategoryId] = useState('all');
   const [rarityFilter, setRarityFilter] = useState('all');
+  const [congratsBusy, setCongratsBusy] = useState(false);
+  const [focusCode, setFocusCode] = useState(null);
+  const [highlightCode, setHighlightCode] = useState(null);
+  const highlightTimerRef = useRef(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
       const me = await api.journey.me();
       setData(me);
+      return me;
     } catch (err) {
       setError(err?.message || 'Не удалось загрузить путь LONGHUA');
+      return null;
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  const ackNotifications = useCallback(async () => {
+    const ids = (data?.congratulations || []).map((c) => c.id).filter(Boolean);
+    if (!ids.length) return;
+    await api.journey.ackNotifications(ids);
+  }, [data?.congratulations]);
+
+  const ack = async () => {
+    setCongratsBusy(true);
+    try {
+      await ackNotifications();
+      await load();
+    } catch (err) {
+      setError(err?.message || 'Не удалось закрыть поздравление');
+    } finally {
+      setCongratsBusy(false);
+    }
+  };
+
+  const goToAchievement = async (code) => {
+    if (!code) return;
+    setCongratsBusy(true);
+    setCategoryId('all');
+    setRarityFilter('all');
+    setFocusCode(code);
+    setHighlightCode(code);
+    try {
+      await ackNotifications();
+      await load();
+    } catch (err) {
+      setError(err?.message || 'Не удалось закрыть поздравление');
+      setFocusCode(null);
+    } finally {
+      setCongratsBusy(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    if (loading || !focusCode) return;
 
-  const ack = async () => {
-    const ids = (data?.congratulations || []).map((c) => c.id);
-    try {
-      await api.journey.ackNotifications(ids);
-      await load();
-    } catch (err) {
-      setError(err?.message || 'Не удалось закрыть поздравление');
-    }
-  };
+    let cancelled = false;
+    let attempts = 0;
+    const maxAttempts = 40;
+
+    const tryScroll = () => {
+      if (cancelled) return;
+      const el = document.getElementById(`journey-achievement-anchor-${focusCode}`);
+      if (!el) {
+        attempts += 1;
+        if (attempts < maxAttempts) {
+          window.requestAnimationFrame(tryScroll);
+        } else {
+          setFocusCode(null);
+        }
+        return;
+      }
+
+      const top =
+        el.getBoundingClientRect().top +
+        window.scrollY -
+        SCROLL_HEADER_OFFSET_PX;
+      window.scrollTo({
+        top: Math.max(0, top),
+        behavior: 'smooth',
+      });
+      setFocusCode(null);
+
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = setTimeout(() => {
+        setHighlightCode(null);
+      }, HIGHLIGHT_MS);
+    };
+
+    const timer = window.setTimeout(tryScroll, 50);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [loading, focusCode, categoryId, rarityFilter, data?.achievements]);
 
   const achievements = data?.achievements || [];
   const categories = data?.categories || [];
@@ -158,7 +255,7 @@ export default function JourneyPageShell({
     [achievements],
   );
 
-  if (loading) return <PageLoading label="Загрузка пути LONGHUA" />;
+  if (loading && !data) return <PageLoading label="Загрузка пути LONGHUA" />;
   if (error && !data) {
     return (
       <div className="p-4 sm:p-6">
@@ -179,7 +276,12 @@ export default function JourneyPageShell({
       style={JOURNEY_STYLE}
       data-testid="journey-page"
     >
-      <CongratsOverlay items={data?.congratulations} onAck={ack} />
+      <CongratsOverlay
+        items={data?.congratulations}
+        onAck={ack}
+        onGoToAchievement={goToAchievement}
+        busy={congratsBusy}
+      />
 
       <div className="space-y-2">
         <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
@@ -321,8 +423,16 @@ export default function JourneyPageShell({
               <div
                 key={achievement.code}
                 id={`journey-achievement-anchor-${achievement.code}`}
+                className={cn(
+                  'scroll-mt-24 rounded-2xl transition-[box-shadow,transform] duration-500',
+                  highlightCode === achievement.code &&
+                    'ring-2 ring-[var(--journey-gold)] shadow-[0_0_0_4px_color-mix(in_srgb,var(--journey-gold)_28%,transparent)]',
+                )}
               >
-                <JourneyAchievementCard achievement={achievement} />
+                <JourneyAchievementCard
+                  achievement={achievement}
+                  highlight={highlightCode === achievement.code}
+                />
               </div>
             ))}
           </div>

@@ -38,6 +38,54 @@ test.describe('Forgot password UX', () => {
     await expect(page.getByTestId('forgot-password-success')).toContainText(GENERIC_SUCCESS);
   });
 
+  test('forgot-password does not show false offline message when API responds', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      // Simulate sticky "degraded" offline mode from a previous API failure.
+      try {
+        window.__longhuaForceOnline = true;
+      } catch {
+        /* ignore */
+      }
+    });
+
+    await page.route('**/api/auth/forgot-password', async (route) => {
+      await route.fulfill({
+        status: 201,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, message: GENERIC_SUCCESS }),
+      });
+    });
+
+    await page.goto('/forgot-password', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('forgot-password-email').fill('student@example.com');
+    await page.getByTestId('forgot-password-submit').click();
+
+    await expect(page.getByTestId('forgot-password-success')).toBeVisible();
+    await expect(page.getByText(/требуется подключение к интернету/i)).toHaveCount(0);
+  });
+
+  test('forgot-password shows server-unreachable message on network failure', async ({
+    page,
+  }) => {
+    await page.route('**/api/auth/forgot-password', async (route) => {
+      await route.abort('failed');
+    });
+
+    await page.goto('/forgot-password', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('forgot-password-email').fill('student@example.com');
+    await page.getByTestId('forgot-password-submit').click();
+
+    await expect(page.getByTestId('forgot-password-error')).toBeVisible();
+    await expect(page.getByTestId('forgot-password-error')).toContainText(
+      /недоступен|сервер|интернет/i,
+    );
+    await expect(page.getByTestId('forgot-password-error')).not.toContainText(
+      /существует/i,
+    );
+  });
+
   test('reset-password handles missing token', async ({ page }) => {
     await page.goto('/reset-password', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('reset-password-missing-token')).toBeVisible({
