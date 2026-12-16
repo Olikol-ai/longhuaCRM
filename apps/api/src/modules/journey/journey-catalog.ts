@@ -33,6 +33,20 @@ export const LEGACY_MONTHLY_TEACHER_TITLE_CODES = [
   'teacher_jade_god',
 ] as const;
 
+/** Unique art only for the teacher completed-lessons career ladder. */
+export const JOURNEY_MAIN_TEACHER_LADDER_CODES = [
+  'teacher_panda_novice',
+  'teacher_brush_tamer',
+  'teacher_dragon_trainer',
+  'teacher_bamboo_keeper',
+  'teacher_five_tones',
+  'teacher_sky_dragon',
+  'teacher_longhua_legend',
+] as const;
+
+/** Shared WoW-style medal for every non-main-ladder achievement. */
+export const JOURNEY_COMMON_ICON_KEY = 'journey_common';
+
 const RARITY_RANK: Record<JourneyRarity, number> = {
   common: 1,
   rare: 2,
@@ -1231,6 +1245,13 @@ export const JOURNEY_TITLE_SEEDS: JourneyCatalogSeed[] = [
     displayPriority: 175,
   },
 ];
+
+const MAIN_TEACHER_LADDER = new Set<string>(JOURNEY_MAIN_TEACHER_LADDER_CODES);
+for (const seed of JOURNEY_TITLE_SEEDS) {
+  if (!MAIN_TEACHER_LADDER.has(seed.code)) {
+    seed.iconKey = JOURNEY_COMMON_ICON_KEY;
+  }
+}
 
 export const JOURNEY_CATEGORY_META: Record<
   JourneyCategory,

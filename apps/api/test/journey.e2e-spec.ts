@@ -463,6 +463,66 @@ describe('LONGHUA Journey (e2e, longhua_e2e only)', () => {
     expect(unique.size).toBe(awardIds.filter(Boolean).length);
   });
 
+  it('heals 1/1 teacher_lessons_1 to earned and backfill is idempotent for all teachers', async () => {
+    const teacher = await createTeacher('Heal1');
+    const student = await createStudent('HealS', teacher.teacherId);
+    const lessonId = await createLesson({
+      teacherId: teacher.teacherId,
+      studentId: student,
+      date: dayInCurrentMonth(14),
+      startTime: '16:00',
+    });
+    await completeLesson(lessonId);
+
+    const me = await api(app)
+      .get('/api/journey/me')
+      .set(authHeader(teacher.token))
+      .expect(200);
+    expect(me.body.metric_value).toBeGreaterThanOrEqual(1);
+    const firstLesson = (
+      me.body.achievements as Array<{
+        code: string;
+        status: string;
+        progress?: { percent?: number; current?: number; target?: number };
+      }>
+    ).find((a) => a.code === 'teacher_lessons_1');
+    expect(firstLesson).toBeTruthy();
+    expect(firstLesson?.status).toBe('earned');
+    expect(firstLesson?.progress?.percent).toBe(100);
+    expect(firstLesson?.progress?.current).toBeGreaterThanOrEqual(1);
+    expect(firstLesson?.progress?.target).toBe(1);
+
+    const dry = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=true')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(dry.status);
+    expect(dry.body.teachers_processed).toBeGreaterThan(0);
+
+    const apply1 = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=false')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(apply1.status);
+    const apply2 = await api(app)
+      .post('/api/journey/admin/backfill?dryRun=false')
+      .set(authHeader(adminToken));
+    expect([200, 201]).toContain(apply2.status);
+    expect(apply2.body.teacher_awards_granted).toBe(0);
+    expect(apply2.body.student_awards_granted).toBe(0);
+
+    const titles = await api(app)
+      .get('/api/journey/admin/titles')
+      .set(authHeader(adminToken))
+      .expect(200);
+    const panda = (
+      titles.body as Array<{ code: string; icon_key?: string; iconKey?: string }>
+    ).find((t) => t.code === 'teacher_panda_novice');
+    const filler = (
+      titles.body as Array<{ code: string; icon_key?: string; iconKey?: string }>
+    ).find((t) => t.code === 'teacher_lessons_1');
+    expect(panda?.icon_key || panda?.iconKey).toBe('panda_novice');
+    expect(filler?.icon_key || filler?.iconKey).toBe('journey_common');
+  });
+
   it('finance titles stay private on teacher self view and visible to admin', async () => {
     const teacher = await createTeacher('Finance');
     const me = await api(app)

@@ -40,6 +40,7 @@ export function JourneyTopTitle({
         {earned ? (
           <JourneyMedal
             iconKey={title.iconKey}
+            titleCode={title.code || achievement?.code}
             threshold={title.threshold}
             earned
             size="lg"

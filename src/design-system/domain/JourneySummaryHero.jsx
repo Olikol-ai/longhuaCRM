@@ -145,6 +145,7 @@ export function JourneySummaryHero({
                   <li key={award.id} className="flex items-center gap-2 rounded-xl border border-border/70 bg-card/80 px-2 py-1.5 max-w-full">
                     <JourneyMedal
                       iconKey={award.title?.iconKey}
+                      titleCode={award.titleCode || award.title?.code}
                       threshold={award.title?.threshold}
                       earned
                       size="sm"

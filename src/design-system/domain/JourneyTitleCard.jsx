@@ -31,6 +31,7 @@ export function JourneyTitleCard({
       <div className="flex items-start gap-3">
         <JourneyMedal
           iconKey={title?.iconKey}
+          titleCode={title?.code}
           threshold={title?.threshold}
           earned
           size="md"

@@ -56,6 +56,7 @@ export function JourneyAchievementCard({
       <div className="flex gap-3 sm:gap-4">
         <JourneyMedal
           iconKey={title?.iconKey}
+          titleCode={achievement?.code || title?.code}
           threshold={title?.threshold}
           rarity={rarity}
           earned={earned}

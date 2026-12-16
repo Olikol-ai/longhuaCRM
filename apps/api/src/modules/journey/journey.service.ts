@@ -307,6 +307,19 @@ export class JourneyService {
     const id = await this.resolveTeacherId(actor, teacherId);
     const periodKey = this.metrics.teacherPeriodKey();
     const metricValue = await this.metrics.countTeacherCompletedLifetime(id);
+    // Self-heal: if metric crossed thresholds but awards are missing (pre-expansion history),
+    // grant them idempotently before building the collection.
+    if (metricValue > 0) {
+      await this.awards.syncThresholdAwards({
+        subjectType: 'teacher',
+        subjectId: id,
+        audience: 'teacher',
+        periodKey,
+        metricValue,
+        metricKind: 'teacher_lessons',
+        markNotified: true,
+      });
+    }
     const titles = await this.awards.listActiveTitles('teacher');
     const progress = this.awards.resolveProgress(titles, metricValue);
     const careerAwards = await this.awards.listAwards({
@@ -409,6 +422,17 @@ export class JourneyService {
   async getStudentProgress(actor: JwtPayload, studentId?: string) {
     const id = await this.resolveStudentId(actor, studentId);
     const metricValue = await this.metrics.countStudentAttendedLifetime(id);
+    if (metricValue > 0) {
+      await this.awards.syncThresholdAwards({
+        subjectType: 'student',
+        subjectId: id,
+        audience: 'student',
+        periodKey: this.metrics.studentPeriodKey(),
+        metricValue,
+        metricKind: 'student_visits',
+        markNotified: true,
+      });
+    }
     const titles = await this.awards.listActiveTitles('student');
     const progress = this.awards.resolveProgress(titles, metricValue);
     const allAwards = await this.awards.listAwards({

@@ -1,20 +1,56 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
-import { TeachersService } from '../teachers/teachers.service';
+import { LessonEntity } from '../lessons/entities/lesson.entity';
+import { TeacherEntity } from '../teachers/entities/teacher.entity';
 import { StudentEntity } from '../students/entities/student.entity';
 import { JourneyAwardsService } from './journey-awards.service';
 import { JourneyMetricsService } from './journey-metrics.service';
+import { JourneyNotifyService } from './journey-notify.service';
+import type { JourneyMetricKind } from './entities';
+import { JourneyTitleEntity } from './entities';
 
 export type JourneyBackfillReport = {
   dryRun: boolean;
   teachersProcessed: number;
+  teachersWithHistory: number;
   teacherMonthsProcessed: number;
   teacherAwardsGranted: number;
   studentsProcessed: number;
   studentAwardsGranted: number;
   ambiguities: string[];
+  byMetricKind: Record<string, number>;
 };
+
+const TEACHER_HISTORICAL_KINDS: JourneyMetricKind[] = [
+  'teacher_lessons',
+  'unique_students',
+  'student_rebuy',
+  'payout_byn',
+  'teacher_tenure_months',
+  'teacher_lesson_day_streak',
+  'office_visits',
+];
+
+const STUDENT_HISTORICAL_KINDS: JourneyMetricKind[] = [
+  'student_visits',
+  'package_count',
+  'package_first_4',
+  'package_first_8',
+  'package_first_12',
+  'topup_streak',
+  'student_tenure_months',
+  'exam_passes',
+  'exam_score_ge_70',
+  'exam_failed',
+  'exam_perfect',
+  'exam_perfect_count',
+  'homework_done',
+  'homework_streak',
+  'student_paws',
+  'office_visits',
+  // timely_cancels / reschedule_count: only post-deploy schedule events — no invented history
+];
 
 @Injectable()
 export class JourneyBackfillService {
@@ -23,9 +59,13 @@ export class JourneyBackfillService {
   constructor(
     @InjectRepository(StudentEntity)
     private readonly studentRepo: Repository<StudentEntity>,
-    private readonly teachersService: TeachersService,
+    @InjectRepository(TeacherEntity)
+    private readonly teacherRepo: Repository<TeacherEntity>,
+    @InjectRepository(LessonEntity)
+    private readonly lessonRepo: Repository<LessonEntity>,
     private readonly metrics: JourneyMetricsService,
     private readonly awards: JourneyAwardsService,
+    private readonly notify: JourneyNotifyService,
   ) {}
 
   async run(options?: { dryRun?: boolean }): Promise<JourneyBackfillReport> {
@@ -33,69 +73,339 @@ export class JourneyBackfillService {
     const report: JourneyBackfillReport = {
       dryRun,
       teachersProcessed: 0,
+      teachersWithHistory: 0,
       teacherMonthsProcessed: 0,
       teacherAwardsGranted: 0,
       studentsProcessed: 0,
       studentAwardsGranted: 0,
       ambiguities: [],
+      byMetricKind: {},
     };
 
     await this.awards.ensureCatalog();
 
-    // Only CRM-active teachers (status + linked active teacher user).
-    const teachers = await this.teachersService.findActive();
+    report.ambiguities.push(
+      'timely_cancels/reschedule_count: история только с момента появления lesson_schedule_events — задним числом не выдумываем',
+    );
+    report.ambiguities.push(
+      'office_visits: только подтверждённые admin-визиты; IP/GPS/прошлые визиты без записи не начисляем',
+    );
+    report.ambiguities.push(
+      'teacher_tenure_months: без hire_date автоматический tenure пропускается',
+    );
+    report.ambiguities.push(
+      'homework became_overdue_at: штамп просрочки только вперёд; стрик ДЗ считается по текущим данным',
+    );
+
+    // ALL teachers present in CRM (including inactive) — history must not be limited to active directory.
+    const teachers = await this.teacherRepo.find({
+      select: ['id', 'name', 'status', 'userId', 'hireDate'],
+      order: { name: 'ASC' },
+    });
     const teacherTitles = await this.awards.listActiveTitles('teacher');
+
     for (const teacher of teachers) {
       report.teachersProcessed += 1;
-      const count = await this.metrics.countTeacherCompletedLifetime(teacher.id);
-      // Keep month breakdown for diagnostics only — awards use lifetime.
+      const completed = await this.metrics.countTeacherCompletedLifetime(teacher.id);
       const months = await this.metrics.listTeacherCompletedMonths(teacher.id);
       report.teacherMonthsProcessed += months.length;
-
-      if (dryRun) {
-        report.teacherAwardsGranted += teacherTitles.filter(
-          (t) => t.threshold != null && t.threshold <= count,
-        ).length;
-        continue;
+      if (completed > 0 || months.length > 0) {
+        report.teachersWithHistory += 1;
       }
-      const { granted } = await this.awards.syncThresholdAwards({
+
+      const granted = await this.syncSubjectMetrics({
         subjectType: 'teacher',
         subjectId: teacher.id,
         audience: 'teacher',
-        periodKey: this.metrics.teacherPeriodKey(),
-        metricValue: count,
+        userId: teacher.userId,
+        titles: teacherTitles,
+        kinds: TEACHER_HISTORICAL_KINDS,
+        dryRun,
+        report,
       });
-      report.teacherAwardsGranted += granted.length;
+      report.teacherAwardsGranted += granted;
     }
 
-    // Non-inactive, non-archived students only — do not invent visits or touch history.
     const students = await this.studentRepo.find({
-      select: ['id', 'name'],
+      select: ['id', 'name', 'userId', 'status', 'isArchived'],
       where: { status: Not('inactive'), isArchived: false },
     });
+    const studentTitles = await this.awards.listActiveTitles('student');
     for (const student of students) {
       report.studentsProcessed += 1;
-      const count = await this.metrics.countStudentAttendedLifetime(student.id);
-      if (dryRun) {
-        const titles = await this.awards.listActiveTitles('student');
-        report.studentAwardsGranted += titles.filter(
-          (t) => t.threshold != null && t.threshold <= count,
-        ).length;
-        continue;
-      }
-      const { granted } = await this.awards.syncThresholdAwards({
+      const granted = await this.syncSubjectMetrics({
         subjectType: 'student',
         subjectId: student.id,
         audience: 'student',
-        periodKey: this.metrics.studentPeriodKey(),
-        metricValue: count,
+        userId: student.userId,
+        titles: studentTitles,
+        kinds: STUDENT_HISTORICAL_KINDS,
+        dryRun,
+        report,
       });
-      report.studentAwardsGranted += granted.length;
+      report.studentAwardsGranted += granted;
     }
 
     this.logger.log(
-      `Journey backfill ${dryRun ? 'dry-run' : 'apply'}: teachers=${report.teachersProcessed} lifetimeAwards≈${report.teacherAwardsGranted} students=${report.studentsProcessed}`,
+      `Journey backfill ${dryRun ? 'dry-run' : 'apply'}: teachers=${report.teachersProcessed} withHistory=${report.teachersWithHistory} teacherAwards=${report.teacherAwardsGranted} students=${report.studentsProcessed} studentAwards=${report.studentAwardsGranted}`,
     );
     return report;
+  }
+
+  private async syncSubjectMetrics(params: {
+    subjectType: 'teacher' | 'student';
+    subjectId: string;
+    audience: 'teacher' | 'student';
+    userId?: string | null;
+    titles: JourneyTitleEntity[];
+    kinds: JourneyMetricKind[];
+    dryRun: boolean;
+    report: JourneyBackfillReport;
+  }): Promise<number> {
+    let totalGranted = 0;
+    const periodKey =
+      params.subjectType === 'teacher'
+        ? this.metrics.teacherPeriodKey()
+        : this.metrics.studentPeriodKey();
+
+    for (const metricKind of params.kinds) {
+      if (
+        metricKind === 'teacher_tenure_months' &&
+        params.subjectType === 'teacher'
+      ) {
+        const tenure = await this.metrics.teacherTenureMonths(params.subjectId);
+        if (tenure <= 0) continue;
+      }
+
+      const metricValue = await this.metrics.resolveMetric(metricKind, {
+        teacherId:
+          params.subjectType === 'teacher' ? params.subjectId : undefined,
+        studentId:
+          params.subjectType === 'student' ? params.subjectId : undefined,
+        userId: params.userId ?? undefined,
+      });
+
+      const eligible = params.titles.filter(
+        (t) =>
+          t.metricKind === metricKind &&
+          t.threshold != null &&
+          t.threshold <= metricValue,
+      );
+      if (eligible.length === 0) continue;
+
+      if (params.dryRun) {
+        // Count only titles not yet awarded (approximate — unique constraint check).
+        const existing = await this.awards.listAwards({
+          subjectType: params.subjectType,
+          subjectId: params.subjectId,
+          periodKey,
+        });
+        const have = new Set(existing.map((a) => a.titleCode));
+        const wouldGrant = eligible.filter((t) => !have.has(t.code)).length;
+        totalGranted += wouldGrant;
+        params.report.byMetricKind[metricKind] =
+          (params.report.byMetricKind[metricKind] || 0) + wouldGrant;
+        continue;
+      }
+
+      const awardedAtByCode: Record<string, Date | null> = {};
+      for (const title of eligible) {
+        if (title.threshold == null) continue;
+        awardedAtByCode[title.code] = await this.resolveHistoricalAwardedAt({
+          subjectType: params.subjectType,
+          subjectId: params.subjectId,
+          metricKind,
+          threshold: title.threshold,
+        });
+      }
+
+      const { granted } = await this.awards.syncThresholdAwards({
+        subjectType: params.subjectType,
+        subjectId: params.subjectId,
+        audience: params.audience,
+        periodKey,
+        metricValue,
+        metricKind,
+        awardedAtByCode,
+        markNotified: true,
+      });
+      totalGranted += granted.length;
+      params.report.byMetricKind[metricKind] =
+        (params.report.byMetricKind[metricKind] || 0) + granted.length;
+
+      if (granted.length) {
+        await this.notify.enqueueAwards(granted.map((g) => g.id));
+      }
+    }
+    return totalGranted;
+  }
+
+  /**
+   * Earliest reliably dated moment the threshold was crossed.
+   * Returns null when no trustworthy timestamp exists (caller uses now only if needed —
+   * we prefer earliest completed lesson / payment / payout date).
+   */
+  private async resolveHistoricalAwardedAt(params: {
+    subjectType: 'teacher' | 'student';
+    subjectId: string;
+    metricKind: JourneyMetricKind;
+    threshold: number;
+  }): Promise<Date | null> {
+    const { subjectType, subjectId, metricKind, threshold } = params;
+
+    if (metricKind === 'teacher_lessons' && subjectType === 'teacher') {
+      return this.nthTeacherCompletedAt(subjectId, threshold);
+    }
+    if (metricKind === 'student_visits' && subjectType === 'student') {
+      return this.nthStudentVisitAt(subjectId, threshold);
+    }
+    if (
+      (metricKind === 'package_count' ||
+        metricKind === 'topup_streak' ||
+        metricKind === 'package_first_4' ||
+        metricKind === 'package_first_8' ||
+        metricKind === 'package_first_12') &&
+      subjectType === 'student'
+    ) {
+      return this.nthStudentPackagePaidAt(subjectId, threshold, metricKind);
+    }
+    if (metricKind === 'payout_byn' && subjectType === 'teacher') {
+      return this.teacherPayoutReachedAt(subjectId, threshold);
+    }
+    if (metricKind === 'teacher_lesson_day_streak' && subjectType === 'teacher') {
+      return this.teacherDayStreakReachedAt(subjectId, threshold);
+    }
+    // Unique students / rebuy / exams / homework: earliest confirming event is non-trivial;
+    // leave null → sync uses "now" only for brand-new grants (idempotent; existing awards untouched).
+    return null;
+  }
+
+  private async nthTeacherCompletedAt(
+    teacherId: string,
+    n: number,
+  ): Promise<Date | null> {
+    if (n < 1) return null;
+    const rows = await this.lessonRepo
+      .createQueryBuilder('l')
+      .select(['l.date AS date', 'l.start_time AS start_time'])
+      .where('l.teacher_id = :teacherId', { teacherId })
+      .andWhere(`l.status = 'completed'`)
+      .orderBy('l.date', 'ASC')
+      .addOrderBy('l.start_time', 'ASC')
+      .offset(n - 1)
+      .limit(1)
+      .getRawMany<{ date: string; start_time: string }>();
+    const row = rows[0];
+    if (!row?.date) return null;
+    const time = String(row.start_time || '12:00').slice(0, 8);
+    const iso = `${row.date}T${time.length === 5 ? `${time}:00` : time}`;
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? new Date(`${row.date}T12:00:00`) : d;
+  }
+
+  private async nthStudentVisitAt(
+    studentId: string,
+    n: number,
+  ): Promise<Date | null> {
+    if (n < 1) return null;
+    const raw = await this.lessonRepo.query(
+      `
+      SELECT l.date AS date, l.start_time AS start_time
+      FROM attendance_records a
+      INNER JOIN lessons l ON l.id = a.lesson_id
+      WHERE a.student_id = $1
+        AND a.attendance_status IN ('attended', 'late')
+        AND l.status = 'completed'
+      ORDER BY l.date ASC, l.start_time ASC
+      OFFSET $2 LIMIT 1
+      `,
+      [studentId, n - 1],
+    );
+    const row = raw?.[0] as { date?: string; start_time?: string } | undefined;
+    if (!row?.date) return null;
+    const time = String(row.start_time || '12:00').slice(0, 8);
+    const iso = `${row.date}T${time.length === 5 ? `${time}:00` : time}`;
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? new Date(`${row.date}T12:00:00`) : d;
+  }
+
+  private async nthStudentPackagePaidAt(
+    studentId: string,
+    n: number,
+    metricKind: JourneyMetricKind,
+  ): Promise<Date | null> {
+    let lessonsFilter = 'p.lessons_added > 0';
+    if (metricKind === 'package_first_4') lessonsFilter = 'p.lessons_added = 4';
+    if (metricKind === 'package_first_8') lessonsFilter = 'p.lessons_added = 8';
+    if (metricKind === 'package_first_12') lessonsFilter = 'p.lessons_added = 12';
+    const raw = await this.lessonRepo.query(
+      `
+      SELECT COALESCE(p.paid_at, p.created_at) AS at
+      FROM payments p
+      WHERE p.student_id = $1
+        AND p.status = 'paid'
+        AND ${lessonsFilter}
+      ORDER BY COALESCE(p.paid_at, p.created_at) ASC
+      OFFSET $2 LIMIT 1
+      `,
+      [studentId, Math.max(0, n - 1)],
+    );
+    const at = raw?.[0]?.at;
+    return at ? new Date(at) : null;
+  }
+
+  private async teacherPayoutReachedAt(
+    teacherId: string,
+    thresholdByn: number,
+  ): Promise<Date | null> {
+    const raw = await this.lessonRepo.query(
+      `
+      SELECT paid_at, amount
+      FROM teacher_monthly_payouts
+      WHERE teacher_id = $1 AND status = 'paid'
+      ORDER BY paid_at ASC NULLS LAST, created_at ASC
+      `,
+      [teacherId],
+    );
+    let sum = 0;
+    for (const row of raw as Array<{ paid_at: string | Date; amount: string }>) {
+      sum += Number(row.amount) || 0;
+      if (sum >= thresholdByn) {
+        return row.paid_at ? new Date(row.paid_at) : null;
+      }
+    }
+    return null;
+  }
+
+  private async teacherDayStreakReachedAt(
+    teacherId: string,
+    thresholdDays: number,
+  ): Promise<Date | null> {
+    const rows = await this.lessonRepo
+      .createQueryBuilder('l')
+      .select('DISTINCT l.date', 'd')
+      .where('l.teacher_id = :teacherId', { teacherId })
+      .andWhere(`l.status = 'completed'`)
+      .orderBy('l.date', 'ASC')
+      .getRawMany<{ d: string }>();
+    const days = rows.map((r) => r.d).filter(Boolean);
+    let cur = 0;
+    let prev: Date | null = null;
+    for (const day of days) {
+      const next = new Date(`${day}T12:00:00Z`);
+      if (prev) {
+        const diff = Math.round(
+          (next.getTime() - prev.getTime()) / (24 * 60 * 60 * 1000),
+        );
+        cur = diff === 1 ? cur + 1 : 1;
+      } else {
+        cur = 1;
+      }
+      prev = next;
+      if (cur >= thresholdDays) {
+        return new Date(`${day}T12:00:00`);
+      }
+    }
+    return null;
   }
 }

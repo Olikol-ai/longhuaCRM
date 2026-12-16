@@ -626,6 +626,7 @@ export default function AdminJourney() {
             {selectedTitle ? (
               <JourneyMedal
                 iconKey={selectedTitle.iconKey}
+                titleCode={selectedTitle.code}
                 threshold={selectedTitle.threshold}
                 earned
                 size="md"

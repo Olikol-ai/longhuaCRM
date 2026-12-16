@@ -4,6 +4,7 @@ import {
   journeyIconSrc,
   journeyIconSvgFallbackSrc,
   journeyMedalTone,
+  resolveJourneyIconKey,
 } from '@/lib/journey-icons';
 import { cn } from '@/lib/utils';
 
@@ -62,6 +63,7 @@ const RARITY = {
  */
 export function JourneyMedal({
   iconKey,
+  titleCode = null,
   threshold = null,
   rarity = null,
   earned = true,
@@ -69,7 +71,8 @@ export function JourneyMedal({
   className,
   alt = '',
 }) {
-  const [src, setSrc] = useState(() => journeyIconSrc(iconKey));
+  const resolvedKey = resolveJourneyIconKey(iconKey, titleCode);
+  const [src, setSrc] = useState(() => journeyIconSrc(resolvedKey));
   const [stage, setStage] = useState(0);
   const rarityKey = String(rarity || '').toLowerCase();
   const rarityStyle = RARITY[rarityKey] || null;
@@ -79,19 +82,19 @@ export function JourneyMedal({
   const inset = tone.inset;
 
   useEffect(() => {
-    setSrc(journeyIconSrc(iconKey));
+    setSrc(journeyIconSrc(resolvedKey));
     setStage(0);
-  }, [iconKey]);
+  }, [resolvedKey]);
 
   const onError = () => {
     if (stage === 0) {
       setStage(1);
-      setSrc(journeyIconFallbackSrc(iconKey));
+      setSrc(journeyIconFallbackSrc(resolvedKey));
       return;
     }
     if (stage === 1) {
       setStage(2);
-      setSrc(journeyIconSvgFallbackSrc(iconKey));
+      setSrc(journeyIconSvgFallbackSrc(resolvedKey));
     }
   };
 

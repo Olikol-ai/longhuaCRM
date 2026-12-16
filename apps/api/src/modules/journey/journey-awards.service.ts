@@ -162,6 +162,14 @@ export class JourneyAwardsService {
     periodKey: string;
     metricValue: number;
     metricKind?: JourneyMetricKind;
+    /**
+     * Optional per-title awardedAt (historical). Keys = title codes.
+     * Missing keys fall back to awardedAtDefault or now.
+     */
+    awardedAtByCode?: Record<string, Date | null | undefined>;
+    awardedAtDefault?: Date | null;
+    /** When true, mark as already notified (historical backfill — no congrats spam). */
+    markNotified?: boolean;
   }): Promise<{ granted: JourneyAwardEntity[]; skipped: number }> {
     const titles = await this.listActiveTitles(params.audience);
     const eligible = titles.filter((t) => {
@@ -198,6 +206,13 @@ export class JourneyAwardsService {
         skipped += 1;
         continue;
       }
+      const historical = params.awardedAtByCode?.[title.code];
+      const awardedAt =
+        historical instanceof Date
+          ? historical
+          : params.awardedAtDefault instanceof Date
+            ? params.awardedAtDefault
+            : new Date();
       try {
         const row = await this.awardRepo.save(
           this.awardRepo.create({
@@ -206,11 +221,11 @@ export class JourneyAwardsService {
             titleCode: title.code,
             periodKey: params.periodKey,
             source: 'auto',
-            metricValue: params.metricValue,
-            awardedAt: new Date(),
+            metricValue: Math.max(params.metricValue, title.threshold ?? 0),
+            awardedAt,
             awardedByUserId: null,
             reason: null,
-            notifiedAt: null,
+            notifiedAt: params.markNotified ? awardedAt : null,
           }),
         );
         granted.push(row);

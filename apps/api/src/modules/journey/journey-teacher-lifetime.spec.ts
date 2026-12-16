@@ -1,9 +1,17 @@
-import { JOURNEY_TITLE_SEEDS, LEGACY_MONTHLY_TEACHER_TITLE_CODES } from './journey-catalog';
+import {
+  JOURNEY_MAIN_TEACHER_LADDER_CODES,
+  JOURNEY_TITLE_SEEDS,
+  LEGACY_MONTHLY_TEACHER_TITLE_CODES,
+} from './journey-catalog';
 import { JourneyAwardsService } from './journey-awards.service';
 import { JourneyTitleEntity } from './entities';
 
-function teacherTitles(): JourneyTitleEntity[] {
-  return JOURNEY_TITLE_SEEDS.filter((s) => s.audience === 'teacher').map(
+const MAIN = new Set<string>(JOURNEY_MAIN_TEACHER_LADDER_CODES);
+
+function teacherCareerLadderTitles(): JourneyTitleEntity[] {
+  return JOURNEY_TITLE_SEEDS.filter(
+    (s) => s.audience === 'teacher' && MAIN.has(s.code),
+  ).map(
     (seed, idx) =>
       ({
         id: `t-${idx}`,
@@ -15,15 +23,21 @@ function teacherTitles(): JourneyTitleEntity[] {
         iconKey: seed.iconKey,
         title: seed.title,
         description: seed.description,
+        metricKind: seed.metricKind,
       }) as JourneyTitleEntity,
   );
 }
 
 describe('Teacher Journey lifetime thresholds', () => {
   const awards = new JourneyAwardsService({} as never, {} as never);
-  const titles = teacherTitles();
+  const titles = teacherCareerLadderTitles();
 
-  const cases: Array<{ count: number; current: string | null; next: string | null; remaining: number | null }> = [
+  const cases: Array<{
+    count: number;
+    current: string | null;
+    next: string | null;
+    remaining: number | null;
+  }> = [
     { count: 0, current: null, next: 'teacher_panda_novice', remaining: 10 },
     { count: 9, current: null, next: 'teacher_panda_novice', remaining: 1 },
     { count: 10, current: 'teacher_panda_novice', next: 'teacher_brush_tamer', remaining: 90 },
@@ -47,9 +61,11 @@ describe('Teacher Journey lifetime thresholds', () => {
     },
   );
 
-  it('catalog has seven lifetime teacher titles and lists legacy monthly codes', () => {
+  it('catalog keeps seven unique career-ladder titles and lists legacy monthly codes', () => {
     expect(titles).toHaveLength(7);
-    expect(titles.map((t) => t.threshold)).toEqual([10, 100, 250, 500, 1000, 5000, 10000]);
+    expect(titles.map((t) => t.threshold)).toEqual([
+      10, 100, 250, 500, 1000, 5000, 10000,
+    ]);
     expect(LEGACY_MONTHLY_TEACHER_TITLE_CODES).toEqual([
       'teacher_first_steps',
       'teacher_junior_mentor',
@@ -57,5 +73,6 @@ describe('Teacher Journey lifetime thresholds', () => {
       'teacher_great_dragon',
       'teacher_jade_god',
     ]);
+    expect([...JOURNEY_MAIN_TEACHER_LADDER_CODES]).toEqual(titles.map((t) => t.code));
   });
 });

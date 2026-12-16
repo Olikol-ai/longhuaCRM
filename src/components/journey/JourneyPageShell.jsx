@@ -42,6 +42,7 @@ function CongratsOverlay({ items, onAck }) {
         <div className="flex items-start gap-4">
           <JourneyMedal
             iconKey={first.title?.iconKey}
+            titleCode={first.titleCode || first.title?.code}
             threshold={first.title?.threshold}
             earned
             size="md"
