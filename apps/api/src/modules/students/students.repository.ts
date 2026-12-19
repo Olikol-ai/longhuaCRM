@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, LessThanOrEqual, Repository } from 'typeorm';
+import { FindOptionsWhere, Repository, SelectQueryBuilder } from 'typeorm';
+import { UserEntity } from '../users/entities/user.entity';
 import { StudentEntity } from './entities/student.entity';
 
 /** Active students whose stored lesson_balance is at or below this threshold. */
@@ -22,26 +23,45 @@ export class StudentsRepository {
   }
 
   /**
+   * School students who currently belong in low-balance widgets.
+   *
+   * Eligibility is the CRM user/account model, not lesson attendance:
+   * - student card status is `active`
+   * - card is not soft-archived
+   * - card is not a merged leftover
+   * - no-account cards stay eligible (they have no users.status)
+   * - registered students must have users.role = student and users.status = active
+   *
+   * Blocked accounts keep students.status = active, so filtering only the
+   * student card would still count people who no longer work with the school.
+   */
+  private eligibleLowBalanceQuery(
+    maxBalance: number,
+  ): SelectQueryBuilder<StudentEntity> {
+    return this.repo
+      .createQueryBuilder('s')
+      .leftJoin(UserEntity, 'u', 'u.id = s.user_id')
+      .where('s.status = :studentStatus', { studentStatus: 'active' })
+      .andWhere('s.is_archived = false')
+      .andWhere('s.merged_into_student_id IS NULL')
+      .andWhere('s.lesson_balance <= :maxBalance', { maxBalance })
+      .andWhere(
+        '(s.user_id IS NULL OR (u.role = :studentRole AND u.status = :userStatus))',
+        { studentRole: 'student', userStatus: 'active' },
+      );
+  }
+
+  /**
    * Uses persisted Student.lessonBalance (updated by StudentBalanceService).
    * Does not recompute balance from lessons.
-   *
-   * Soft-archived cards (`is_archived = true`) are excluded in SQL — they must
-   * not appear on the admin home “low balance / renew pack” widgets or counters.
    */
   findActiveWithLowBalance(
     maxBalance: number = LOW_LESSON_BALANCE_THRESHOLD,
   ): Promise<StudentEntity[]> {
-    return this.repo.find({
-      where: {
-        status: 'active',
-        isArchived: false,
-        lessonBalance: LessThanOrEqual(maxBalance),
-      },
-      order: {
-        lessonBalance: 'ASC',
-        name: 'ASC',
-      },
-    });
+    return this.eligibleLowBalanceQuery(maxBalance)
+      .orderBy('s.lesson_balance', 'ASC')
+      .addOrderBy('s.name', 'ASC')
+      .getMany();
   }
 
   countActive(): Promise<number> {
@@ -49,19 +69,13 @@ export class StudentsRepository {
   }
 
   /**
-   * Admin dashboard KPI: active, non-archived students with balance ≤ threshold.
-   * Filter is applied in the database WHERE clause (not in the frontend).
+   * Admin dashboard KPI: same WHERE as findActiveWithLowBalance.
+   * Count is computed in SQL so the home banner matches GET /students/low-balance.
    */
   countActiveWithLowBalance(
     maxBalance: number = LOW_LESSON_BALANCE_THRESHOLD,
   ): Promise<number> {
-    return this.repo.count({
-      where: {
-        status: 'active',
-        isArchived: false,
-        lessonBalance: LessThanOrEqual(maxBalance),
-      },
-    });
+    return this.eligibleLowBalanceQuery(maxBalance).getCount();
   }
 
   /** Active students with a birthday set (for dashboard upcoming birthdays). */

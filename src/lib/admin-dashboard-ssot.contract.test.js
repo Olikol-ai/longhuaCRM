@@ -54,14 +54,16 @@ describe('Admin Dashboard SSOT contract', () => {
     assert.match(controller, /Cache-Control.*no-store|no-store/);
   });
 
-  it('low-balance KPI excludes soft-archived students in SQL where', () => {
+  it('low-balance KPI excludes archived cards and blocked student accounts in SQL', () => {
     const repo = readFileSync(
       join(root, 'apps/api/src/modules/students/students.repository.ts'),
       'utf8',
     );
     assert.match(repo, /countActiveWithLowBalance/);
     assert.match(repo, /findActiveWithLowBalance/);
-    assert.match(repo, /isArchived:\s*false/);
     assert.match(repo, /is_archived = false/);
+    assert.match(repo, /u\.status = :userStatus/);
+    assert.match(repo, /userStatus: 'active'/);
+    assert.match(repo, /s\.user_id IS NULL/);
   });
 });

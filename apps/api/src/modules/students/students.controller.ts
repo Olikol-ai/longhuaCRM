@@ -38,6 +38,7 @@ export class StudentsController {
 
   /**
    * Active students with lesson_balance <= 2.
+   * Blocked, inactive, and archived students are excluded.
    * Must be declared before @Get(':id').
    */
   @Get('low-balance')

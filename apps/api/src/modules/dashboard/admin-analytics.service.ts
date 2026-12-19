@@ -5,6 +5,7 @@ import { calendarMonthBounds } from '../../common/time/calendar-month-bounds';
 import { LessonEntity } from '../lessons/entities/lesson.entity';
 import { PaymentEntity } from '../payments/entities/payment.entity';
 import { StudentEntity } from '../students/entities/student.entity';
+import { StudentsRepository } from '../students/students.repository';
 import { TeacherEntity } from '../teachers/entities/teacher.entity';
 
 export type AdminAnalyticsSummary = {
@@ -42,6 +43,7 @@ export class AdminAnalyticsService {
     private readonly studentRepo: Repository<StudentEntity>,
     @InjectRepository(TeacherEntity)
     private readonly teacherRepo: Repository<TeacherEntity>,
+    private readonly students: StudentsRepository,
   ) {}
 
   async getSummary(now: Date = new Date()): Promise<AdminAnalyticsSummary> {
@@ -73,13 +75,12 @@ export class AdminAnalyticsService {
         `COUNT(*) FILTER (WHERE s.status = 'active')`,
         'active_students',
       )
-      .addSelect(
-        `COUNT(*) FILTER (
-          WHERE s.status = 'active' AND COALESCE(s.lesson_balance, 0) <= 1
-        )`,
-        'low_balance',
-      )
-      .getRawOne<{ active_students: string; low_balance: string }>();
+      .getRawOne<{ active_students: string }>();
+
+    const [lowBalanceStudents, lowBalanceStudentRows] = await Promise.all([
+      this.students.countActiveWithLowBalance(1),
+      this.students.findActiveWithLowBalance(1),
+    ]);
 
     const lessonRow = await this.lessonRepo
       .createQueryBuilder('l')
@@ -159,20 +160,12 @@ export class AdminAnalyticsService {
       thisMonthByStatus[row.status] = Number(row.cnt) || 0;
     }
 
-    const lowBalanceStudentRows = await this.studentRepo
-      .createQueryBuilder('s')
-      .select(['s.id', 's.name', 's.lessonBalance'])
-      .where('s.status = :status', { status: 'active' })
-      .andWhere('COALESCE(s.lesson_balance, 0) <= 1')
-      .orderBy('s.name', 'ASC')
-      .getMany();
-
     return {
       totalRevenue: Number(revenueRow?.total_revenue) || 0,
       monthRevenue: Number(revenueRow?.month_revenue) || 0,
       activeStudents: Number(studentRow?.active_students) || 0,
       completedLessons: Number(lessonRow?.completed_lessons) || 0,
-      lowBalanceStudents: Number(studentRow?.low_balance) || 0,
+      lowBalanceStudents,
       currentMonth: bounds.currentMonth,
       previousMonth: bounds.previousMonth,
       monthlyRevenue,

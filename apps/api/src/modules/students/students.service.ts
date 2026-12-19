@@ -64,7 +64,8 @@ export class StudentsService {
   }
 
   /**
-   * Active students with lesson_balance <= 2 (persisted balance column).
+   * Active school students with lesson_balance <= 2 (persisted balance column).
+   * Registered accounts must have users.status = active; blocked users are excluded.
    * Admin-only list for the low-balance dashboard screen.
    */
   async findLowBalance(): Promise<StudentEntity[]> {
