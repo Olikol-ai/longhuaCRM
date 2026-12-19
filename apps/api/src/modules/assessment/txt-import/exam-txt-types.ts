@@ -5,6 +5,8 @@ export type ExamTxtBlockKind =
   | 'translation'
   | 'reading';
 
+export type ExamTxtFormat = 'legacy' | 'crm_blocks';
+
 export type ExamTxtChoice = {
   label: string;
   text: string;
@@ -17,7 +19,24 @@ export type ExamTxtItem = {
   stem: string;
   choices?: ExamTxtChoice[];
   answerKey?: string | null;
+  answerAlternatives?: string[];
   grammarHint?: string | null;
+  notes?: string | null;
+  parts?: string[];
+  sourceLine?: number;
+  warnings: string[];
+  errors: string[];
+};
+
+export type ExamTxtReadingPassage = {
+  id: string;
+  order: number;
+  title: string;
+  titleZh: string | null;
+  titleRu: string | null;
+  text: string;
+  sourceLine?: number;
+  items: ExamTxtItem[];
   warnings: string[];
   errors: string[];
 };
@@ -28,13 +47,18 @@ export type ExamTxtBlock = {
   kind: ExamTxtBlockKind;
   title: string;
   instructions: string | null;
+  answerType?: string | null;
+  blockTypeLabel?: string | null;
   readingText?: string | null;
+  readingPassages?: ExamTxtReadingPassage[];
+  sourceLine?: number;
   items: ExamTxtItem[];
   warnings: string[];
   errors: string[];
 };
 
 export type ExamTxtParseResult = {
+  format?: ExamTxtFormat;
   examTitle: string;
   examDescription: string | null;
   blocks: ExamTxtBlock[];
@@ -46,6 +70,7 @@ export type ExamTxtParseResult = {
     singleChoiceCount: number;
     freeTextCount: number;
     readingQuestionCount: number;
+    readingPassageCount?: number;
   };
 };
 

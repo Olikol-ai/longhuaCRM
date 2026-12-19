@@ -4,11 +4,55 @@ import { QuestionType } from '../enums';
 import { ExamService } from '../services/exam.service';
 import { QuestionAuthoringService } from '../services/question-authoring.service';
 import { ReadingTaskService } from '../services/reading-task.service';
-import { parseExamTxt, validateExamTxtDraft } from './exam-txt-parser';
+import { parseExamTxt, splitAnswerAlternatives, validateExamTxtDraft } from './exam-txt-parser';
 import {
+  ExamTxtBlock,
   ExamTxtCommitPayload,
+  ExamTxtItem,
   ExamTxtParseResult,
+  ExamTxtReadingPassage,
 } from './exam-txt-types';
+
+function alternativesOf(item: ExamTxtItem): string[] {
+  if (item.answerAlternatives?.length) {
+    return item.answerAlternatives.map((value) => value.trim()).filter(Boolean);
+  }
+  if (item.answerKey?.trim()) {
+    return splitAnswerAlternatives(item.answerKey);
+  }
+  return [];
+}
+
+function freeTextAnswers(item: ExamTxtItem) {
+  return alternativesOf(item).map((text, sortOrder) => ({
+    text,
+    isCorrect: true,
+    sortOrder,
+  }));
+}
+
+function translationStem(item: ExamTxtItem): string {
+  if (!item.grammarHint) return item.stem;
+  if (item.stem.includes(item.grammarHint)) return item.stem;
+  return `${item.stem}\n(использовать: ${item.grammarHint})`;
+}
+
+function readingPassagesOf(block: ExamTxtBlock): ExamTxtReadingPassage[] {
+  if (block.readingPassages?.length) return block.readingPassages;
+  return [
+    {
+      id: `${block.id || 'block'}_text_1`,
+      order: 1,
+      title: block.title || 'Чтение',
+      titleZh: null,
+      titleRu: null,
+      text: block.readingText || '',
+      items: block.items || [],
+      warnings: [],
+      errors: [],
+    },
+  ];
+}
 
 @Injectable()
 export class ExamTxtImportService {
@@ -35,9 +79,10 @@ export class ExamTxtImportService {
         singleChoiceCount: 0,
         freeTextCount: 0,
         readingQuestionCount: 0,
+        readingPassageCount: 0,
       },
     };
-    // Re-run finalize via parse? Use validate on provided structure.
+
     for (const block of draft.blocks) {
       const items = Array.isArray(block.items) ? block.items : [];
       block.items = items;
@@ -49,22 +94,47 @@ export class ExamTxtImportService {
       } else {
         draft.stats.freeTextCount += items.length;
       }
+
+      if (block.kind === 'reading') {
+        const passages = readingPassagesOf(block);
+        draft.stats.readingPassageCount =
+          (draft.stats.readingPassageCount || 0) + passages.length;
+        for (const passage of passages) {
+          if (!passage.text?.trim()) {
+            draft.errors.push(
+              `Блок «${block.title}», текст ${passage.order}: нет текста для чтения`,
+            );
+          }
+          const passageItems = Array.isArray(passage.items) ? passage.items : [];
+          if (!passageItems.length) {
+            draft.errors.push(
+              `Блок «${block.title}», текст ${passage.order}: нет вопросов`,
+            );
+          }
+          for (const item of passageItems) {
+            if (!alternativesOf(item).length && !item.choices?.length) {
+              draft.errors.push(
+                `Блок «${block.title}», текст ${passage.order}, задание ${item.order}: нет ключа проверки`,
+              );
+            }
+          }
+        }
+        continue;
+      }
+
       for (const item of items) {
         if (block.kind === 'single_choice') {
-          const correct = (item.choices || []).filter((c) => c.isCorrect);
+          const correct = (item.choices || []).filter((choice) => choice.isCorrect);
           if (correct.length !== 1) {
             draft.errors.push(
               `Блок «${block.title}», задание ${item.order}: нужен ровно один правильный ответ`,
             );
           }
-        } else if (!item.answerKey?.trim()) {
+        } else if (!alternativesOf(item).length) {
           draft.errors.push(
             `Блок «${block.title}», задание ${item.order}: нет ключа проверки`,
           );
         }
-      }
-      if (block.kind === 'reading' && !block.readingText?.trim()) {
-        draft.errors.push(`Блок «${block.title}»: нет текста для чтения`);
       }
     }
 
@@ -86,36 +156,36 @@ export class ExamTxtImportService {
 
     for (const block of payload.blocks) {
       if (block.kind === 'reading') {
-        const created = await this.readingTasks.create(actor, {
-          title: block.title || 'Чтение',
-          textContent: block.readingText || '',
-          instructions: block.instructions,
-          questions: block.items.map((item) => ({
-            type: item.choices?.length
-              ? QuestionType.SingleChoice
-              : QuestionType.ShortText,
-            stem: item.stem,
-            points: 1,
-            explanation: item.answerKey || null,
-            answers: item.choices?.length
-              ? item.choices.map((c, idx) => ({
-                  text: c.text || c.label,
-                  isCorrect: c.isCorrect,
-                  sortOrder: idx,
-                }))
-              : item.answerKey
-                ? [{ text: item.answerKey, isCorrect: true, sortOrder: 0 }]
-                : [],
-          })),
-        });
-        const published = await this.readingTasks.publish(actor, created.id);
-        parts.push({
-          partKind: 'reading',
-          title: block.title,
-          description: block.instructions,
-          selectCount: 1,
-          pool: [{ readingTaskId: published.id }],
-        });
+        for (const passage of readingPassagesOf(block)) {
+          const created = await this.readingTasks.create(actor, {
+            title: passage.title || block.title || 'Чтение',
+            textContent: passage.text || '',
+            instructions: block.instructions || block.title,
+            questions: (passage.items || []).map((item) => ({
+              type: item.choices?.length
+                ? QuestionType.SingleChoice
+                : QuestionType.ShortText,
+              stem: item.stem,
+              points: 1,
+              explanation: item.answerKey || null,
+              answers: item.choices?.length
+                ? item.choices.map((choice, idx) => ({
+                    text: choice.text || choice.label,
+                    isCorrect: choice.isCorrect,
+                    sortOrder: idx,
+                  }))
+                : freeTextAnswers(item),
+            })),
+          });
+          const published = await this.readingTasks.publish(actor, created.id);
+          parts.push({
+            partKind: 'reading',
+            title: passage.title || block.title,
+            description: block.instructions,
+            selectCount: 1,
+            pool: [{ readingTaskId: published.id }],
+          });
+        }
         continue;
       }
 
@@ -128,27 +198,20 @@ export class ExamTxtImportService {
               ? QuestionType.Translation
               : QuestionType.ShortText;
 
-        const stem =
-          item.grammarHint && block.kind === 'translation'
-            ? `${item.stem}\n(использовать: ${item.grammarHint})`
-            : item.stem;
-
         const created = await this.questions.create(actor, {
           type,
-          stem,
+          stem: block.kind === 'translation' ? translationStem(item) : item.stem,
           points: 1,
           difficulty: 1,
-          explanation: item.answerKey || null,
+          explanation: item.answerKey || item.notes || null,
           answers:
             type === QuestionType.SingleChoice
-              ? (item.choices || []).map((c, idx) => ({
-                  text: c.text || c.label,
-                  isCorrect: c.isCorrect,
+              ? (item.choices || []).map((choice, idx) => ({
+                  text: choice.text || choice.label,
+                  isCorrect: choice.isCorrect,
                   sortOrder: idx,
                 }))
-              : item.answerKey
-                ? [{ text: item.answerKey, isCorrect: true, sortOrder: 0 }]
-                : [],
+              : freeTextAnswers(item),
         });
         const published = await this.questions.publish(actor, created.id);
         questionIds.push(published.id);
@@ -191,9 +254,9 @@ export class ExamTxtImportService {
       examName: exam.name,
       partsCount: parts.length,
       questionCount: parts
-        .filter((p) => p.partKind === 'test')
-        .reduce((sum, p) => sum + p.pool.length, 0),
-      readingTaskCount: parts.filter((p) => p.partKind === 'reading').length,
+        .filter((part) => part.partKind === 'test')
+        .reduce((sum, part) => sum + part.pool.length, 0),
+      readingTaskCount: parts.filter((part) => part.partKind === 'reading').length,
     };
   }
 }

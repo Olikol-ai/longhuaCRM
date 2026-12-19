@@ -1,4 +1,8 @@
 import {
+  isCrmBlockExamTxt,
+  parseCrmBlockExamTxt,
+} from './exam-txt-crm-parser';
+import {
   ExamTxtBlock,
   ExamTxtBlockKind,
   ExamTxtChoice,
@@ -109,11 +113,20 @@ function finalizeBlock(block: ExamTxtBlock): void {
 
 /**
  * Parse LONGHUA exam TXT into a structured draft.
- * Format: === ЭКЗАМЕН === / === БЛОК N | type === with numbered items.
+ * Supports the legacy «=== БЛОК N ===» format and the CRM «[БЛОК N]» format.
  */
 export function parseExamTxt(raw: string): ExamTxtParseResult {
+  const text = String(raw ?? '');
+  if (isCrmBlockExamTxt(text)) {
+    return parseCrmBlockExamTxt(text);
+  }
+  return parseLegacyExamTxt(text);
+}
+
+function parseLegacyExamTxt(raw: string): ExamTxtParseResult {
   const lines = splitLines(String(raw ?? ''));
   const result: ExamTxtParseResult = {
+    format: 'legacy',
     examTitle: 'Импортированный экзамен',
     examDescription: null,
     blocks: [],
@@ -336,7 +349,9 @@ export function parseExamTxt(raw: string): ExamTxtParseResult {
   flushBlock();
 
   if (result.blocks.length === 0) {
-    result.errors.push('Не найден ни один блок. Ожидается заголовок вида «=== БЛОК 1 | single_choice ===»');
+    result.errors.push(
+      'Не найден ни один блок. Ожидается заголовок вида «=== БЛОК 1 | single_choice ===» или «[БЛОК 1]»',
+    );
   }
 
   let itemCount = 0;
@@ -369,3 +384,5 @@ export function validateExamTxtDraft(draft: ExamTxtParseResult): string[] {
   if (!draft.blocks.length) critical.push('Нет блоков для сохранения');
   return [...new Set(critical)];
 }
+
+export { splitAnswerAlternatives } from './exam-txt-crm-parser';
