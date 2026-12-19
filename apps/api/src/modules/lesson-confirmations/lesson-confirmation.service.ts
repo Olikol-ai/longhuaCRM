@@ -442,7 +442,6 @@ export class LessonConfirmationService {
     const planned = await this.lessonRepo.find({
       where: { status: 'planned' },
       order: { date: 'ASC', startTime: 'ASC' },
-      take: 200,
     });
     const now = Date.now();
     for (const lesson of planned) {

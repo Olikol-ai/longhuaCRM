@@ -18,6 +18,7 @@ import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { CreateLessonDto } from './dto/create-lesson.dto';
 import { CreateRecurringLessonDto } from './dto/lesson-recurrence.dto';
 import { FilterQueryDto } from './dto/filter-query.dto';
+import { ListLessonsQueryDto } from './dto/list-lessons-query.dto';
 import { UpdateAttendanceDto } from './dto/update-attendance.dto';
 import { UpdateLessonDto } from './dto/update-lesson.dto';
 import { UpdateLessonStudentsDto } from './dto/update-lesson-students.dto';
@@ -33,8 +34,11 @@ export class LessonsController {
   ) {}
 
   @Get()
-  findAll(@CurrentUser() user: JwtPayload) {
-    return this.lessonsService.findAll(user);
+  findAll(
+    @CurrentUser() user: JwtPayload,
+    @Query() query: ListLessonsQueryDto,
+  ) {
+    return this.lessonsService.findAll(user, query);
   }
 
   @Post('filter')

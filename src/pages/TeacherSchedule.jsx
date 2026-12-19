@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "@/api";
 import { useAuth } from "@/lib/AuthContext";
 import TeacherAvailabilityTab from "@/components/schedule/TeacherAvailabilityTab";
@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/use-toast";
 import SchoolScheduleCalendar from "@/components/schedule/SchoolScheduleCalendar";
 import { OfflineSnapshotBanner } from "@/components/pwa/OfflineSnapshotBanner";
 import { OFFLINE_RESOURCES, readWithOfflineFallback } from "@/lib/offline";
+import { calendarVisibleRange, lessonRangeCacheKey } from "@/lib/lessonCalendarRange";
 
 export default function TeacherSchedule() {
   const { user } = useAuth();
@@ -20,25 +21,36 @@ export default function TeacherSchedule() {
   const [mainTab, setMainTab] = useState("schedule");
   const [loadError, setLoadError] = useState(null);
   const [offlineMeta, setOfflineMeta] = useState({ fromCache: false, updatedAt: null, missing: false });
+  const [visibleRange, setVisibleRange] = useState(() => calendarVisibleRange(new Date(), "week"));
+  const loadSeq = useRef(0);
 
-  useEffect(() => {
-    if (user) loadData();
-  }, [user]);
+  const handleVisibleRangeChange = useCallback((next) => {
+    setVisibleRange((prev) =>
+      prev.viewMode === next.viewMode && prev.from === next.from && prev.to === next.to
+        ? prev
+        : next,
+    );
+  }, []);
 
   const loadData = async () => {
+    const seq = ++loadSeq.current;
     setLoadError(null);
     if (!user?.id) return;
     try {
+      const range = visibleRange;
       const result = await readWithOfflineFallback({
         userId: user.id,
         role: user.role || 'teacher',
         resource: OFFLINE_RESOURCES.SCHEDULE,
-        resourceKey: 'teacher',
+        resourceKey: lessonRangeCacheKey('teacher', range),
         fetcher: async () => {
+          const lessonsPromise = range.from && range.to
+            ? api.lessons.listRange(range.from, range.to)
+            : api.lessons.listAll();
           const [teachers, allLessons, allStudents, allGroups, myContacts] =
             await Promise.all([
               api.teachers.list(),
-              api.lessons.list("-date", 500),
+              lessonsPromise,
               api.students.list(),
               api.groups.list(),
               api.teacherStudentContacts
@@ -58,6 +70,7 @@ export default function TeacherSchedule() {
           };
         },
       });
+      if (seq !== loadSeq.current) return;
       setOfflineMeta({
         fromCache: result.fromCache,
         updatedAt: result.updatedAt,
@@ -81,11 +94,16 @@ export default function TeacherSchedule() {
       setGroups(payload.groups || []);
       setContacts(payload.contacts || []);
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       setLoadError(err?.message || "Не удалось загрузить расписание");
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (user) loadData();
+  }, [user, visibleRange.viewMode, visibleRange.from, visibleRange.to]);
 
   const handleSaveLesson = async (data, recurring) => {
     if (!teacher) return;
@@ -281,6 +299,7 @@ export default function TeacherSchedule() {
           setLoading(true);
           loadData();
         }}
+        onVisibleRangeChange={handleVisibleRangeChange}
         defaultTeacherId={teacher?.id || ""}
         onCreateLesson={handleSaveLesson}
         onUpdateLesson={handleUpdateLesson}

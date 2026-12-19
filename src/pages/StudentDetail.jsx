@@ -55,7 +55,9 @@ export default function StudentDetail() {
   const loadData = async () => {
     const [allStudents, allLessons, allPayments, allTeachers, enrollments] = await Promise.all([
       api.students.list(),
-      api.lessons.list("-date", 200),
+      isAdmin
+        ? api.lessons.listAll({ student_id: studentId })
+        : api.lessons.listAll(),
       api.payments.list("-payment_date", 200),
       api.teachers.list(),
       api.courses.enrollments.filter({ student_id: studentId }),
@@ -72,11 +74,15 @@ export default function StudentDetail() {
       setTeacher(null);
     }
 
-    setLessons(allLessons.filter((l) =>
-      l.primary_student_id === studentId ||
-      l.student_id === studentId ||
-      (l.student_ids || []).includes(studentId)
-    ));
+    setLessons(
+      isAdmin
+        ? (Array.isArray(allLessons) ? allLessons : [])
+        : (Array.isArray(allLessons) ? allLessons : []).filter((l) =>
+            l.primary_student_id === studentId ||
+            l.student_id === studentId ||
+            (l.student_ids || []).includes(studentId)
+          ),
+    );
     setPayments(allPayments.filter((p) => p.student_id === studentId));
 
     const progressRows = await Promise.all(

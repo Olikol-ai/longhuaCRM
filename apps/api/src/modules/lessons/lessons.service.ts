@@ -10,6 +10,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, FindOptionsWhere, In } from 'typeorm';
 import { LessonAccessService } from '../../common/access/lesson-access.service';
+import { StudentAccessService } from '../../common/access/student-access.service';
+import { NO_ACCESS_UUID } from '../../common/access/access.constants';
 import { TeacherAccessService } from '../../common/access/teacher-access.service';
 import { TutorAccessService } from '../../common/access/tutor-access.service';
 import { normalizeRole } from '../../common/constants/roles';
@@ -62,6 +64,7 @@ import {
 } from './events/lesson.events';
 import { formatStudentProfileDisplayName } from '../users/display-name.util';
 import { LessonsRepository } from './lessons.repository';
+import { ListLessonsQueryDto } from './dto/list-lessons-query.dto';
 import { LessonRecurrenceExceptionsService } from './lesson-recurrence-exceptions.service';
 import { LessonRecurrenceSeriesEntity } from './entities/lesson-recurrence-series.entity';
 import {
@@ -113,6 +116,7 @@ export class LessonsService {
     private readonly repository: LessonsRepository,
     private readonly studentBalanceService: StudentBalanceService,
     private readonly lessonAccess: LessonAccessService,
+    private readonly studentAccess: StudentAccessService,
     private readonly teacherAccess: TeacherAccessService,
     private readonly tutorAccess: TutorAccessService,
     private readonly scheduleService: ScheduleService,
@@ -145,10 +149,91 @@ export class LessonsService {
     });
   }
 
-  async findAll(actor: JwtPayload): Promise<LessonEntity[]> {
-    const where = await this.lessonAccess.scopeLessonFilter(actor, {});
-    const rows = await this.repository.filter(where as FindOptionsWhere<LessonEntity>);
+  async findAll(
+    actor: JwtPayload,
+    query: ListLessonsQueryDto = {},
+  ): Promise<LessonEntity[]> {
+    if (query.from && query.to && query.from > query.to) {
+      throw new BadRequestException('from must be on or before to');
+    }
+
+    let where = (await this.lessonAccess.scopeLessonFilter(
+      actor,
+      {},
+    )) as FindOptionsWhere<LessonEntity>;
+
+    const studentId = query.student_id?.trim();
+    if (studentId) {
+      where = await this.intersectWhereWithStudentLessons(actor, where, studentId);
+    }
+
+    const hasListOptions = Boolean(
+      query.from
+      || query.to
+      || query.limit != null
+      || query.offset != null
+      || studentId,
+    );
+    const rows = hasListOptions
+      ? await this.repository.findListed(where, {
+          from: query.from,
+          to: query.to,
+          limit: query.limit,
+          offset: query.offset,
+        })
+      : await this.repository.filter(where);
     return this.attachDisplayNames(rows);
+  }
+
+  private async intersectWhereWithStudentLessons(
+    actor: JwtPayload,
+    where: FindOptionsWhere<LessonEntity>,
+    studentId: string,
+  ): Promise<FindOptionsWhere<LessonEntity>> {
+    if (normalizeRole(actor.role) === 'student') {
+      const ownId = await this.studentAccess.resolveStudentId(actor);
+      if (!ownId || ownId !== studentId) {
+        throw new ForbiddenException('Cannot access another student lesson');
+      }
+    } else {
+      await this.studentAccess.assertCanReadStudent(actor, studentId);
+    }
+
+    const lessonIds = await this.lessonAccess.listLessonIdsForStudent(studentId);
+    if (lessonIds.length === 0) {
+      return { id: NO_ACCESS_UUID };
+    }
+
+    const existing = where.id;
+    if (!existing) {
+      return { ...where, id: In(lessonIds) };
+    }
+    if (typeof existing === 'string') {
+      return lessonIds.includes(existing) ? where : { id: NO_ACCESS_UUID };
+    }
+
+    const current = this.readFindOperatorIds(existing);
+    if (!current) {
+      return { ...where, id: In(lessonIds) };
+    }
+    const allowed = new Set(lessonIds);
+    const next = current.filter((id) => allowed.has(id));
+    if (next.length === 0) {
+      return { id: NO_ACCESS_UUID };
+    }
+    return { ...where, id: In(next) };
+  }
+
+  private readFindOperatorIds(value: unknown): string[] | null {
+    if (!value || typeof value !== 'object') {
+      return null;
+    }
+    const operator = value as { value?: unknown; _value?: unknown };
+    const raw = operator.value ?? operator._value;
+    if (!Array.isArray(raw)) {
+      return null;
+    }
+    return raw.map((id) => String(id));
   }
 
   /**

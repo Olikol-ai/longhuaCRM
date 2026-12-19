@@ -1,6 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, In, Not, Repository } from 'typeorm';
+import {
+  Between,
+  FindOptionsWhere,
+  In,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  Not,
+  Repository,
+} from 'typeorm';
 import { AttendanceEntity } from './entities/attendance.entity';
 import { LessonEntity } from './entities/lesson.entity';
 
@@ -105,6 +113,44 @@ export class LessonsRepository {
         'group',
         'recurrenceSeries',
       ],
+    });
+  }
+
+  /**
+   * Scoped lesson list with optional inclusive date range and stable pagination.
+   * Order is date, start time, id so pages never skip or duplicate rows.
+   */
+  findListed(
+    where: FindOptionsWhere<LessonEntity>,
+    options: {
+      from?: string;
+      to?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ): Promise<LessonEntity[]> {
+    const listedWhere: FindOptionsWhere<LessonEntity> = { ...where };
+    if (options.from && options.to) {
+      listedWhere.date = Between(options.from, options.to);
+    } else if (options.from) {
+      listedWhere.date = MoreThanOrEqual(options.from);
+    } else if (options.to) {
+      listedWhere.date = LessThanOrEqual(options.to);
+    }
+
+    return this.lessonRepo.find({
+      where: listedWhere,
+      relations: [
+        'teacher',
+        'primaryStudent',
+        'primaryTutorStudent',
+        'primaryTeacherStudentContact',
+        'group',
+        'recurrenceSeries',
+      ],
+      order: { date: 'ASC', startTime: 'ASC', id: 'ASC' },
+      ...(options.limit != null ? { take: options.limit } : {}),
+      ...(options.offset != null ? { skip: options.offset } : {}),
     });
   }
 

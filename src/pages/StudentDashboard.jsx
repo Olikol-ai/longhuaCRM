@@ -73,7 +73,7 @@ export default function StudentDashboard() {
         fetcher: async () => {
           const [myStudents, allLessons, allTeachers] = await Promise.all([
             api.students.filter({ user_id: user.id }),
-            api.lessons.list("-date", 200),
+            api.lessons.listAll(),
             api.teachers.list(),
           ]);
           const s = myStudents[0] || null;

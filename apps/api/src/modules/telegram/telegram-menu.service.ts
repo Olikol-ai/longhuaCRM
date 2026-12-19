@@ -332,7 +332,6 @@ export class TelegramMenuService {
     const planned = await this.lessonRepo.find({
       where: { status: 'planned' },
       order: { date: 'ASC', startTime: 'ASC' },
-      take: 300,
     });
 
     const student = await this.studentRepo.findOne({ where: { userId: user.id } });

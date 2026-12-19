@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { api } from "@/api";
 import { createWeeklyLessonSeries } from "@/lib/recurring-lessons";
 import { filterSchoolTeacherLessons } from "@/lib/schoolSchedule";
@@ -9,6 +9,7 @@ import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/lib/AuthContext";
 import { OFFLINE_RESOURCES, readWithOfflineFallback } from "@/lib/offline";
 import { OfflineSnapshotBanner } from "@/components/pwa/OfflineSnapshotBanner";
+import { calendarVisibleRange, lessonRangeCacheKey } from "@/lib/lessonCalendarRange";
 
 /**
  * Admin school schedule — same calendar UI as teachers,
@@ -26,8 +27,19 @@ export default function Schedule() {
   const [selectedTeacherId, setSelectedTeacherId] = useState("");
   const [freeScheduleOpen, setFreeScheduleOpen] = useState(false);
   const [offlineMeta, setOfflineMeta] = useState({ fromCache: false, updatedAt: null, missing: false });
+  const [visibleRange, setVisibleRange] = useState(() => calendarVisibleRange(new Date(), "week"));
+  const loadSeq = useRef(0);
+
+  const handleVisibleRangeChange = useCallback((next) => {
+    setVisibleRange((prev) =>
+      prev.viewMode === next.viewMode && prev.from === next.from && prev.to === next.to
+        ? prev
+        : next,
+    );
+  }, []);
 
   const load = async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError("");
     if (!user?.id) {
@@ -35,14 +47,18 @@ export default function Schedule() {
       return;
     }
     try {
+      const range = visibleRange;
       const result = await readWithOfflineFallback({
         userId: user.id,
         role: user.role || 'admin',
         resource: OFFLINE_RESOURCES.SCHEDULE,
-        resourceKey: 'admin',
+        resourceKey: lessonRangeCacheKey('admin', range),
         fetcher: async () => {
+          const lessonsPromise = range.from && range.to
+            ? api.lessons.listRange(range.from, range.to)
+            : api.lessons.listAll();
           const [l, t, s, g, c] = await Promise.all([
-            api.lessons.list("-date", 500),
+            lessonsPromise,
             api.teachers.list(),
             api.students.list(),
             api.groups.list(),
@@ -57,6 +73,7 @@ export default function Schedule() {
           };
         },
       });
+      if (seq !== loadSeq.current) return;
       setOfflineMeta({
         fromCache: result.fromCache,
         updatedAt: result.updatedAt,
@@ -78,15 +95,16 @@ export default function Schedule() {
       setGroups(payload.groups || []);
       setContacts(payload.contacts || []);
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       setError(err.message || "Не удалось загрузить расписание");
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     if (user?.id) void load();
-  }, [user?.id]);
+  }, [user?.id, visibleRange.viewMode, visibleRange.from, visibleRange.to]);
 
   const visibleLessons = useMemo(() => {
     if (!selectedTeacherId) return lessons;
@@ -232,6 +250,7 @@ export default function Schedule() {
           setLoading(true);
           load();
         }}
+        onVisibleRangeChange={handleVisibleRangeChange}
         showTeacherFilter
         selectedTeacherId={selectedTeacherId}
         onSelectedTeacherIdChange={setSelectedTeacherId}

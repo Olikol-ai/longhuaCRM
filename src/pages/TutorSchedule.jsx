@@ -22,6 +22,7 @@ import { toast } from '@/components/ui/use-toast';
 import { filterScheduleListLessons } from '@/lib/scheduleListLessons';
 import { OfflineSnapshotBanner } from '@/components/pwa/OfflineSnapshotBanner';
 import { OFFLINE_RESOURCES, readWithOfflineFallback } from '@/lib/offline';
+import { calendarVisibleRange, lessonRangeCacheKey } from '@/lib/lessonCalendarRange';
 
 const STATUS_BG = {
   planned: 'bg-brand',
@@ -93,20 +94,28 @@ export default function TutorSchedule() {
   const [cancelScopeOpen, setCancelScopeOpen] = useState(false);
   const [cancelScope, setCancelScope] = useState('this');
   const [pendingCancel, setPendingCancel] = useState(null);
+  const visibleRange = useMemo(
+    () => calendarVisibleRange(currentDate, viewMode === 'list' ? 'list' : viewMode),
+    [currentDate, viewMode],
+  );
 
   const loadData = async () => {
     setLoadError(null);
     if (!user?.id) return;
     try {
+      const range = visibleRange;
       const result = await readWithOfflineFallback({
         userId: user.id,
         role: user.role || 'tutor',
         resource: OFFLINE_RESOURCES.SCHEDULE,
-        resourceKey: 'tutor',
+        resourceKey: lessonRangeCacheKey('tutor', range),
         fetcher: async () => {
+          const lessonsPromise = range.from && range.to
+            ? api.lessons.listRange(range.from, range.to)
+            : api.lessons.listAll();
           const [me, allLessons, allContacts] = await Promise.all([
             api.tutors.me(),
-            api.lessons.list('-date', 500),
+            lessonsPromise,
             api.teacherStudentContacts.listMine({ ownerType: 'tutor' }),
           ]);
           return {
@@ -143,7 +152,7 @@ export default function TutorSchedule() {
 
   useEffect(() => {
     if (user) loadData();
-  }, [user]);
+  }, [user, visibleRange.viewMode, visibleRange.from, visibleRange.to]);
 
   const getLessonsForDay = (dateStr) =>
     lessons.filter((l) => l.date === dateStr).sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));

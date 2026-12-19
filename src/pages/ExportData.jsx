@@ -27,7 +27,7 @@ export default function ExportData() {
     Promise.all([
       api.students.list(),
       api.payments.list("-payment_date", 1000),
-      api.lessons.list("-date", 2000),
+      api.lessons.listAll(),
       api.teachers.list(),
     ]).then(([s, p, l, t]) => {
       setStudents(s); setPayments(p); setLessons(l); setTeachers(t);

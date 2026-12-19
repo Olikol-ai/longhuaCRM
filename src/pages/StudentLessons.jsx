@@ -31,6 +31,7 @@ import { ru } from "date-fns/locale";
 import { resolveLessonTeacherLabel } from "@/lib/teacherLabels";
 import { OfflineSnapshotBanner } from "@/components/pwa/OfflineSnapshotBanner";
 import { OFFLINE_RESOURCES, readWithOfflineFallback } from "@/lib/offline";
+import { calendarVisibleRange, lessonRangeCacheKey } from "@/lib/lessonCalendarRange";
 
 const STATUS_BG = {
   planned: "bg-brand",
@@ -71,6 +72,14 @@ export default function StudentLessons() {
   const [selectedDay, setSelectedDay] = useState(null);
   const [filter, setFilter] = useState("all"); // "all" | "upcoming" | "past"
   const [offlineMeta, setOfflineMeta] = useState({ fromCache: false, updatedAt: null, missing: false });
+  const visibleRange = useMemo(
+    () =>
+      calendarVisibleRange(
+        currentDate,
+        viewMode === "list" ? "list" : viewMode === "week" ? "week" : "month",
+      ),
+    [currentDate, viewMode],
+  );
 
   useEffect(() => {
     if (isLoadingAuth) return;
@@ -79,7 +88,7 @@ export default function StudentLessons() {
       return;
     }
     loadData();
-  }, [user?.id, isLoadingAuth]);
+  }, [user?.id, isLoadingAuth, visibleRange.viewMode, visibleRange.from, visibleRange.to, highlightLessonId]);
 
   useEffect(() => {
     if (!highlightLessonId || loading || !lessons.length) return;
@@ -97,15 +106,19 @@ export default function StudentLessons() {
   const loadData = async () => {
     if (!user) return;
     try {
+      const range = visibleRange;
       const result = await readWithOfflineFallback({
         userId: user.id,
         role: user.role || 'student',
         resource: OFFLINE_RESOURCES.SCHEDULE,
-        resourceKey: 'student',
+        resourceKey: lessonRangeCacheKey('student', range),
         fetcher: async () => {
+          const lessonsPromise = highlightLessonId || !(range.from && range.to)
+            ? api.lessons.listAll()
+            : api.lessons.listRange(range.from, range.to);
           const [allStudents, allLessons] = await Promise.all([
             api.students.list(),
-            api.lessons.list("-date", 300),
+            lessonsPromise,
           ]);
           const student = allStudents.find((s) => s.user_id === user.id || s.email === user.email);
           const filtered = student
@@ -114,7 +127,7 @@ export default function StudentLessons() {
                 l.student_id === student.id ||
                 (l.student_ids || []).includes(student.id)
               )
-            : [];
+            : allLessons;
           return { lessons: filtered };
         },
       });

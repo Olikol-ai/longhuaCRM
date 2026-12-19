@@ -33,7 +33,7 @@ export default function TutorDashboard() {
       const [me, myStats, allLessons, allStudents] = await Promise.all([
         api.tutors.me(),
         api.tutors.myStats(),
-        api.lessons.list('-date', 200),
+        api.lessons.listAll(),
         api.tutors.myStudents(),
       ]);
       setProfile(me);

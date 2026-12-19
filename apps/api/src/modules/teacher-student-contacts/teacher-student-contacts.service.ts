@@ -331,8 +331,7 @@ export class TeacherStudentContactsService {
     const [enriched] = await this.attachLastLessons([row]);
     const lessons = await this.dataSource.getRepository(LessonEntity).find({
       where: { primaryTeacherStudentContactId: id },
-      order: { date: 'DESC', startTime: 'DESC' },
-      take: 100,
+      order: { date: 'DESC', startTime: 'DESC', id: 'DESC' },
     });
     const balanceHistory = await this.historyRepo.find({
       where: { studentContactId: id },

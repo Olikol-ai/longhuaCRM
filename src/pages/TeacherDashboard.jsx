@@ -87,7 +87,7 @@ export default function TeacherDashboard() {
       const [allTeachers, allLessons, allStudents, myPeriods, myInvites, monthStats] =
         await Promise.all([
           api.teachers.list(),
-          api.lessons.list('-date', 200),
+          api.lessons.listAll(),
           api.students.list(),
           api.teacherPayments.myPeriods().catch(() => []),
           api.teacherInvites.list().catch(() => []),

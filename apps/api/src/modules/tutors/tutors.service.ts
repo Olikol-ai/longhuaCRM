@@ -278,8 +278,7 @@ export class TutorsService {
     const lessons = await this.lessonRepo.find({
       where: { tutorId },
       relations: ['primaryTutorStudent'],
-      order: { date: 'DESC', startTime: 'DESC' },
-      take: 500,
+      order: { date: 'DESC', startTime: 'DESC', id: 'DESC' },
     });
     return lessons.map((l) => ({
       id: l.id,

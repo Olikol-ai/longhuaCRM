@@ -314,6 +314,10 @@ export class LessonAccessService {
     return false;
   }
 
+  async listLessonIdsForStudent(studentId: string): Promise<string[]> {
+    return this.resolveStudentLessonIds(studentId);
+  }
+
   private async resolveStudentLessonIds(studentId: string): Promise<string[]> {
     const attendance = await this.attendanceRepo.find({ where: { studentId } });
     const primary = await this.lessonRepo.find({

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +36,7 @@ import LessonModal from "@/components/schedule/LessonModal";
 import LessonDetailModal from "@/components/schedule/LessonDetailModal";
 import RecurrenceApplyScopeDialog from "@/components/schedule/RecurrenceApplyScopeDialog";
 import { lessonBelongsToSeries } from "@/lib/lessonSeriesScope";
+import { calendarVisibleRange } from "@/lib/lessonCalendarRange";
 
 export const WEEK_DAYS_RU = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
@@ -93,6 +94,7 @@ export default function SchoolScheduleCalendar({
   onMarkLesson,
   onLessonsLocalPatch,
   showAttendance = false,
+  onVisibleRangeChange,
   /** Quick attendance / cancel on card expand (teacher UX) */
   showQuickActions = true,
   createButtonLabel = "Создать занятие",
@@ -114,6 +116,11 @@ export default function SchoolScheduleCalendar({
   const [statusScopeOpen, setStatusScopeOpen] = useState(false);
   const [statusScopeValue, setStatusScopeValue] = useState("this");
   const [pendingMark, setPendingMark] = useState(null);
+
+  useEffect(() => {
+    if (!onVisibleRangeChange) return;
+    onVisibleRangeChange(calendarVisibleRange(currentDate, viewMode));
+  }, [currentDate, viewMode, onVisibleRangeChange]);
 
   const modalTeachers = useMemo(() => {
     if (defaultTeacherId) {
